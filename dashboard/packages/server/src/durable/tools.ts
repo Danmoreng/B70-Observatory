@@ -7,7 +7,7 @@ import {
   hook,
   type ToolRegistration,
 } from '@earendil-works/pi-durable';
-import type { ImageContent, Message } from '@earendil-works/pi-ai';
+import type { Message } from '@earendil-works/pi-ai';
 import { obj, str, type Schema } from '@earendil-works/pi-schema';
 import { getOrThrow, type ExecutionEnv } from '@earendil-works/pi-durable/env';
 import { registerBrowserTools, registerDesktopTools } from '@observatory/runner';
@@ -79,6 +79,7 @@ export function createDashboardTools(browser: boolean, desktop = false) {
         key: 'b70-tools',
         render: () =>
           'Du arbeitest in /workspace in einer isolierten Entwicklungsumgebung. Nutze read, edit, write und bash. Bilder aus read, Browser- und Desktop-Tools kannst du sehen. ' +
+          'Automatisch eingebettete Bilder unmittelbar nach Werkzeugergebnissen stammen von diesen Werkzeugaufrufen und gehören zu diesem Zeitpunkt im Verlauf. ' +
           'Bei generate_image reicht prompt. Setze directory auf den Zielordner, wenn die App Bilder dort erwartet. Verwende den zurückgegebenen webPath direkt in der App. Mit read und previewPath kannst du das Bild später erneut ansehen. Für zusätzliche Bildbearbeitung stehen magick und ffmpeg in bash bereit. ' +
           (desktop
             ? 'Für native GUI-Tests: baue die Anwendung mit bash, starte desktop_start und desktop_launch, prüfe mit desktop_observe und desktop_action. Verwende für Eingaben die snapshot-ID und Pixelkoordinaten des neuesten Desktop-Bildes. Eine neue Laufzeit hat einen neuen Desktop; Quellcode bleibt im Workspace erhalten. '
@@ -129,55 +130,50 @@ export async function sandboxToolCall(
 }
 
 export function trimModelImages(messages: readonly Message[]): Message[] {
-  // Keep user attachments at the instruction that introduced them. Tool
-  // screenshots rotate much more often. Their historical reference stays
-  // byte-stable while the two current images travel together in one frame near the end of the prompt.
+  // Keep pixels with their original results. Pi's OpenAI adapter can then
+  // attach them to that tool round when serializing the request.
+  const toolImages = new Set<string>();
+  const toolPositions = new Set<string>();
+  for (let index = messages.length - 1; index >= 0 && toolImages.size < 2; index--) {
+    const message = messages[index]!;
+    if (message.role !== 'toolResult') continue;
+    for (let part = message.content.length - 1; part >= 0 && toolImages.size < 2; part--) {
+      const block = message.content[part]!;
+      if (block.type !== 'image' || toolImages.has(block.data)) continue;
+      toolImages.add(block.data);
+      toolPositions.add(`${index}:${part}`);
+    }
+  }
   let userImages = 0;
   for (const message of messages) {
     if (message.role === 'user' && Array.isArray(message.content))
       userImages += message.content.filter((block) => block.type === 'image').length;
   }
   let number = 0;
-  const previews: Array<{ label: string; image: ImageContent }> = [];
-  let previewAnchor = -1;
-  let assistantTurns = 0;
-  const result = messages.map((message, index) => {
-    // Advance together every four assistant turns. Text/tool work after an
-    // old screenshot can then stay cached when a new screenshot arrives.
-    if (message.role === 'assistant' && ++assistantTurns % 4 === 0) previewAnchor = index;
-    if (!Array.isArray(message.content) || !message.content.some((block) => block.type === 'image'))
+  return messages.map((message, index) => {
+    if (
+      (message.role !== 'user' && message.role !== 'toolResult') ||
+      !Array.isArray(message.content) ||
+      !message.content.some((block) => block.type === 'image')
+    )
       return message;
-    const content = message.content.map((block) => {
-      if (block.type !== 'image') return block;
+    const content = message.content.flatMap((block, part) => {
+      if (block.type !== 'image') return [block];
       if (message.role === 'user') {
-        if (userImages-- <= 4) return block;
-        return {
-          type: 'text' as const,
-          text: 'Älteres Bild aus dem Modellkontext entfernt; es bleibt im Gespräch gespeichert.',
-        };
+        if (userImages-- <= 4) return [block];
+        return [
+          {
+            type: 'text' as const,
+            text: 'Älteres Bild aus dem Modellkontext entfernt; es bleibt im Gespräch gespeichert.',
+          },
+        ];
       }
-      if (message.role !== 'toolResult') return block;
-      previewAnchor = index;
-      const label = `Werkzeugbild ${++number} (${message.toolName})`;
-      previews.push({ label, image: block });
-      if (previews.length > 2) previews.shift();
-      return { type: 'text' as const, text: '[' + label + ']' };
+      const label = {
+        type: 'text' as const,
+        text: `[Werkzeugbild ${++number} (${message.toolName})]`,
+      };
+      return toolPositions.has(`${index}:${part}`) ? [label, block] : [label];
     });
-    return { ...message, content } as Message;
+    return { ...message, content };
   });
-  if (previews.length) {
-    const frame: Extract<Message, { role: 'user' }> = {
-      role: 'user',
-      timestamp: messages[previewAnchor]!.timestamp,
-      content: previews.flatMap(({ label, image }) => [
-        { type: 'text' as const, text: label + ' aus dem Werkzeugverlauf:' },
-        image,
-      ]),
-    };
-    // Keep all results of a single parallel tool call together.
-    let tail = previewAnchor + 1;
-    while (tail < result.length && result[tail]?.role === 'toolResult') tail++;
-    result.splice(tail, 0, frame);
-  }
-  return result;
 }

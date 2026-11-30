@@ -145,16 +145,19 @@ export async function readUniqueInputTokens(
             );
             initial = false;
           } else {
-            // Match trimModelImages: only the newest 4 user / 2 tool images
+            // Match trimModelImages: only the newest 4 user / 2 distinct tool images
             // reach this model call. Earlier unconsumed images are not input.
-            let userImages = 4,
-              toolImages = 2;
+            let userImages = 4;
+            const toolImages = new Set<string>();
             const visible = [...pending]
               .reverse()
-              .filter(
-                (unit) =>
-                  'text' in unit || (unit.source === 'user' ? userImages-- > 0 : toolImages-- > 0)
-              )
+              .filter((unit) => {
+                if ('text' in unit) return true;
+                if (unit.source === 'user') return userImages-- > 0;
+                if (toolImages.size === 2 || toolImages.has(unit.data)) return false;
+                toolImages.add(unit.data);
+                return true;
+              })
               .reverse();
             let total = totals.get(current) ?? 0;
             for (const unit of visible) {

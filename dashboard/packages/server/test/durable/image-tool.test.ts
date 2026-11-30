@@ -183,15 +183,9 @@ it.each([
         const webSize = legacy ? { width: 1536, height: 1024 } : { width: 1920, height: 1280 };
         const label = `Werkzeugbild ${count} (generate_image)`;
         expect(latest?.content).toContainEqual({ type: 'text', text: '[' + label + ']' });
-        const attachments = context.messages.at(-1);
-        expect(attachments?.role).toBe('user');
-        const blocks = attachments && Array.isArray(attachments.content) ? attachments.content : [];
-        const index = blocks.findIndex(
-          (block) => block.type === 'text' && block.text === label + ' aus dem Werkzeugverlauf:'
-        );
-        expect(index).toBeGreaterThanOrEqual(0);
-        expect(blocks[index + 1]).toMatchObject({
+        expect(latest?.content).toContainEqual({
           type: 'image',
+          mimeType: 'image/webp',
           data: files.get(lastPaths.previewPath)?.toString('base64'),
         });
         expect(files.get(firstPaths.path)?.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');

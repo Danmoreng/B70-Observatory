@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import type { Message } from '@earendil-works/pi-ai';
+import {
+  fauxAssistantMessage,
+  fauxToolCall,
+  type ImageContent,
+  type Message,
+  type Model,
+} from '@earendil-works/pi-ai';
+import { convertMessages } from '@earendil-works/pi-ai/api/openai-completions';
+import { normalizeContext } from '@earendil-works/pi-ai/utils/transcript';
 import { createDashboardTools, trimModelImages } from '../../src/durable/tools.js';
 
 describe('Durable tool boundary', () => {
@@ -63,8 +71,8 @@ describe('Durable tool boundary', () => {
       'user-6',
       'user-7',
       'user-8',
-      'user-9',
       'tool-8',
+      'user-9',
       'tool-9',
     ]);
     const previous = trimModelImages(messages.slice(0, -2));
@@ -73,12 +81,92 @@ describe('Durable tool boundary', () => {
     );
     expect(
       projection.find((message) => message.role === 'toolResult' && message.toolCallId === 'call-7')
-    ).toEqual(previousTool);
+        ?.content
+    ).toEqual([{ type: 'text', text: '[Werkzeugbild 8 (browser_open)]' }]);
+    expect(previousTool?.content).toContainEqual({
+      type: 'image',
+      mimeType: 'image/png',
+      data: 'tool-7',
+    });
     const followup = { role: 'user', content: 'Use the second screenshot', timestamp: 12 } as const;
     expect(trimModelImages([...messages, followup]).at(-1)).toBe(followup);
     const more = { role: 'user', content: 'One more question', timestamp: 13 } as const;
     expect(trimModelImages([...messages, followup, more]).slice(0, -2)).toEqual(projection);
     expect(JSON.stringify(messages)).toBe(before);
     expect(JSON.stringify(projection)).toContain('reference 0');
+  });
+
+  it('keeps the provider image frame at the originating tool round after later turns', () => {
+    const model: Model<'openai-completions'> = {
+      id: 'inkling-fixture',
+      name: 'Inkling fixture',
+      api: 'openai-completions',
+      provider: 'local',
+      baseUrl: 'http://localhost/v1',
+      input: ['text', 'image'],
+      contextWindow: 262144,
+      maxTokens: 16384,
+      reasoning: true,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    };
+    const screenshot: ImageContent = { type: 'image', mimeType: 'image/png', data: 'YQ==' };
+    const messages: Message[] = [
+      { role: 'user', timestamp: 1, content: 'Check the preview' },
+      fauxAssistantMessage(fauxToolCall('browser_screenshot', {}, { id: 'shot' }), {
+        stopReason: 'toolUse',
+      }),
+      {
+        role: 'toolResult',
+        toolName: 'browser_screenshot',
+        toolCallId: 'shot',
+        timestamp: 2,
+        isError: false,
+        content: [screenshot],
+      },
+    ];
+    const later = Array.from({ length: 8 }, (_, index) =>
+      fauxAssistantMessage(`Continued the analysis, step ${index}`)
+    );
+    const projected = trimModelImages([...messages, ...later]);
+    expect(projected.filter((message) => message.role === 'user')).toHaveLength(1);
+    const compat = {} as Parameters<typeof convertMessages>[2];
+    const origin = convertMessages(
+      model,
+      normalizeContext({ messages: trimModelImages(messages) }),
+      compat
+    );
+    const wire = convertMessages(model, normalizeContext({ messages: projected }), compat);
+    const tool = wire.findIndex((message) => message.role === 'tool');
+    expect(tool).toBeGreaterThan(0);
+    expect(wire[tool + 1]).toMatchObject({
+      content: [
+        { type: 'text', text: 'Attached image(s) from tool result:' },
+        { type: 'image_url', image_url: { url: 'data:image/png;base64,YQ==' } },
+      ],
+    });
+    expect(wire.slice(0, origin.length)).toEqual(origin);
+    expect(JSON.stringify(wire).match(/data:image\/png;base64,YQ==/g)).toHaveLength(1);
+  });
+
+  it('preserves the newest two distinct tool pictures with older text references', () => {
+    const messages = ['old', 'middle', 'latest', 'latest'].map((data, timestamp): Message => ({
+      role: 'toolResult',
+      toolName: 'browser_screenshot',
+      toolCallId: 'call-' + timestamp,
+      timestamp,
+      isError: false,
+      content: [{ type: 'image', mimeType: 'image/png', data }],
+    }));
+    const projected = trimModelImages(messages);
+    expect(
+      projected.map(
+        (message) =>
+          Array.isArray(message.content) &&
+          message.content.flatMap((block) => (block.type === 'image' ? [block.data] : []))
+      )
+    ).toEqual([[], ['middle'], [], ['latest']]);
+    expect(projected[2]?.content).toEqual([
+      { type: 'text', text: '[Werkzeugbild 3 (browser_screenshot)]' },
+    ]);
   });
 });

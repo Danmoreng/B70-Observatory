@@ -171,14 +171,14 @@ it('uses the gateway/model tokenizer, caches only content fingerprints and remov
   });
 });
 
-it('only counts images that survive the actual model image window', async () => {
-  const image = (id: string) => ({
+it('only counts distinct tool images that survive the actual model image window', async () => {
+  const image = (id: string, data = id) => ({
     kind: 'pi.tool-result',
     model: [
       {
         role: 'toolResult',
         toolCallId: id,
-        content: [{ type: 'image', mimeType: 'image/png', data: id }],
+        content: [{ type: 'image', mimeType: 'image/png', data }],
       },
     ],
   });
@@ -188,11 +188,14 @@ it('only counts images that survive the actual model image window', async () => 
     image('old'),
     image('middle'),
     image('latest'),
+    image('duplicate', 'latest'),
     answer(),
   ]);
   const counter = vi.fn(async () => 10);
   expect(await readUniqueInputTokens(path, bindings, counter)).toEqual(new Map([['run1', 1020]]));
   expect(counter.mock.calls).toHaveLength(2);
+  expect(counter).toHaveBeenCalledWith(expect.objectContaining({ data: 'middle' }), undefined);
+  expect(counter).toHaveBeenCalledWith(expect.objectContaining({ data: 'latest' }), undefined);
 });
 
 it('attributes previously unconsumed tool input to the continuation that first sees it', async () => {
