@@ -122,3 +122,23 @@ it('persists a pending retry across manager reopen and still respects Stop', asy
     await rm(f.root, { recursive: true, force: true });
   }
 }, 20_000);
+
+it('checkpoints an in-flight generation at the supplied deadline', async () => {
+  const f = await fixture(20);
+  const onPaused = vi.fn();
+  const manager = new DurableAgentManager({ ...f.options, pauseAt: Date.now() + 1_000, onPaused });
+  try {
+    await manager.start({ task: 'Do the effect, then finish.' });
+    await vi.waitFor(() => expect(f.faux.state.callCount).toBe(2));
+    expect(onPaused).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1_000);
+    await vi.waitFor(() => expect(onPaused).toHaveBeenCalledExactlyOnceWith(false));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(f.faux.state.callCount).toBe(2);
+    expect(f.effect).toHaveBeenCalledOnce();
+  } finally {
+    await manager.close();
+    vi.useRealTimers();
+    await rm(f.root, { recursive: true, force: true });
+  }
+}, 20_000);

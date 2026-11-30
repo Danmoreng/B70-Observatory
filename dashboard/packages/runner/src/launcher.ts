@@ -19,17 +19,11 @@ export interface SandboxLimits {
   tmpBytes: number;
 }
 
-export const RUN_DEADLINE_POLICY = Object.freeze({
-  firstWarningSeconds: 60 * 60,
-  finalWarningSeconds: 65 * 60,
-  hardCutoffSeconds: 70 * 60,
-});
-
 export const DEFAULT_SANDBOX_LIMITS: Readonly<SandboxLimits> = Object.freeze({
   memoryBytes: 4 * 1024 * 1024 * 1024,
   cpuQuotaPercent: 200,
   tasksMax: 128,
-  runtimeSeconds: RUN_DEADLINE_POLICY.hardCutoffSeconds,
+  runtimeSeconds: 60 * 60,
   tmpBytes: 512 * 1024 * 1024,
 });
 

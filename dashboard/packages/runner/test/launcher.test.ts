@@ -4,7 +4,6 @@ import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   SandboxConfigurationError,
-  RUN_DEADLINE_POLICY,
   buildBubblewrapArguments,
   buildWorkspaceUtilityArguments,
   buildSystemdScopeArguments,
@@ -123,7 +122,7 @@ describe('sandbox profile', () => {
       expect.arrayContaining([
         '--property=MemoryMax=4294967296',
         '--property=CPUQuota=200%',
-        '--property=RuntimeMaxSec=4200s',
+        '--property=RuntimeMaxSec=3600s',
       ])
     );
   });
@@ -225,16 +224,11 @@ describe('sandbox profile', () => {
         '--property=MemorySwapMax=0',
         '--property=TasksMax=128',
         '--property=CPUQuota=200%',
-        '--property=RuntimeMaxSec=4200s',
+        '--property=RuntimeMaxSec=3600s',
         '--property=KillMode=control-group',
       ])
     );
     expect(unitNameFor(options.runId)).toBe('local-ai-b70-job-0123456789abcdef.scope');
-    expect(RUN_DEADLINE_POLICY).toEqual({
-      firstWarningSeconds: 3_600,
-      finalWarningSeconds: 3_900,
-      hardCutoffSeconds: 4_200,
-    });
   });
 
   it('rejects path traversal, nested trust roots and invalid resource values', () => {

@@ -26,12 +26,16 @@ import { readSingleRunUsage } from '../durable/saved-usage.js';
 import { readDurableRuntime, sumRuntime } from '../durable/runtime.js';
 import { createInputTokenCounter, readUniqueInputTokens } from '../durable/input-tokens.js';
 import {
+  agentRunDeadline,
   assertMayStartWork,
   berlinMinutes,
+  berlinWorkday,
   remainingWorkSeconds,
+  RUN_TIME_REMINDERS,
+  secondsUntil,
 } from '../durable/working-hours.js';
 import { execFile } from 'node:child_process';
-import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import {
   chmod,
   copyFile,
@@ -118,7 +122,6 @@ import {
   createWorkspaceSnapshot,
   launchSandboxedJob,
   launchWorkspaceUtility,
-  RUN_DEADLINE_POLICY,
   DEFAULT_SANDBOX_LIMITS,
   SandboxConfigurationError,
   stopSandboxedJob,
@@ -151,13 +154,6 @@ import {
 
 const MAX_CONTROL_BODY = 128 * 1024;
 const MAX_SSE_CLIENTS = 8;
-const FIRST_DEADLINE_WARNING_MS = RUN_DEADLINE_POLICY.firstWarningSeconds * 1_000;
-const FINAL_DEADLINE_WARNING_MS = RUN_DEADLINE_POLICY.finalWarningSeconds * 1_000;
-const FIRST_DEADLINE_MESSAGE =
-  'Eine Stunde Laufzeit ist erreicht. Bis zum festen Zeitlimit nach 70 Minuten bleiben nominell zehn Minuten: Bringe die aktuelle Änderung jetzt zügig in einen konsistenten, überprüfbaren Stand, führe nur die nötigsten Checks aus und schließe ab.';
-const FINAL_DEADLINE_MESSAGE =
-  'Bis zum festen Zeitlimit nach 70 Minuten bleiben nominell fünf Minuten. Beende neue Arbeit sofort, sichere den aktuellen Stand, warte auf das Ende aller Sub-Agenten und gib jetzt deine knappe Abschlussmeldung aus.';
-
 function releaseHelperRequest(
   socketPath: string,
   method: 'GET' | 'POST',
@@ -703,7 +699,7 @@ export class IsolatedAgentService implements AgentController {
             };
           }
           if (!raw) throw new Error('Missing Durable recovery record');
-          if (raw.suspended === 'manual') {
+          if (raw.suspended === 'manual' || raw.suspended === 'budget') {
             this.startupRecoveries.delete(task.latestRun.id);
             continue;
           }
@@ -717,7 +713,18 @@ export class IsolatedAgentService implements AgentController {
           )
             throw new Error('Durable recovery record does not match the interrupted task');
           this.startupRecoveries.delete(task.latestRun.id);
-          if (!this.tasks.requeueDurableRun(accepted.runId)) continue;
+          const started = task.latestRun.startedAt ? new Date(task.latestRun.startedAt) : undefined;
+          const now = new Date();
+          const previous = started && agentRunDeadline(started, task.durationMinutes);
+          const nextWorkday = !!started && berlinWorkday(started) !== berlinWorkday(now);
+          const resumeNextDay = previous?.daily === true && nextWorkday;
+          if (previous && now.getTime() >= previous.pauseAt && !resumeNextDay) {
+            // Keep the interrupted conversation available for an explicit follow-up.
+            await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+            await this.writeDurableFile(path, { ...raw, suspended: 'budget' });
+            continue;
+          }
+          if (!this.tasks.requeueDurableRun(accepted.runId, resumeNextDay)) continue;
           await this.launchAccepted(
             { ...accepted, created: true },
             input,
@@ -772,7 +779,10 @@ export class IsolatedAgentService implements AgentController {
     }
   }
 
-  private async pauseDurableRun(runId: string, manual: boolean): Promise<void> {
+  private async pauseDurableRun(
+    runId: string,
+    cause: 'manual' | 'daily' | 'budget'
+  ): Promise<void> {
     const live = this.runs.get(runId);
     if (!live) return;
     const snapshot = live.manager.snapshot();
@@ -784,19 +794,23 @@ export class IsolatedAgentService implements AgentController {
       'active.json'
     );
     const active = JSON.parse(await readFile(manifest, 'utf8')) as Record<string, unknown>;
-    await this.writeDurableFile(manifest, { ...active, suspended: manual ? 'manual' : 'deadline' });
-    const reason = manual
-      ? 'Aufgabe pausiert. Du kannst sie mit einer weiteren Nachricht fortsetzen.'
-      : 'Aufgabe ist gespeichert und pausiert. Das Zeitbudget oder die tägliche Arbeitsgrenze ist erreicht.';
+    await this.writeDurableFile(manifest, { ...active, suspended: cause });
+    const reason =
+      cause === 'manual'
+        ? 'Aufgabe pausiert. Du kannst sie mit einer weiteren Nachricht fortsetzen.'
+        : cause === 'daily'
+          ? 'Die tägliche Arbeitsgrenze ist erreicht. Die Aufgabe wurde gespeichert und pausiert.'
+          : 'Das Laufzeitlimit ist erreicht. Die Aufgabe wurde gespeichert und kann fortgesetzt werden.';
     await this.writeDurableFile(join(dirname(manifest), 'handoff.json'), {
       savedAt: new Date().toISOString(),
       runId,
       task: snapshot.name ?? snapshot.task,
       reason,
       workspace: live.workspace.path,
-      nextStep: manual
-        ? 'Mit einer weiteren Nachricht im Dashboard fortsetzen.'
-        : 'Am nächsten Arbeitstag denselben Lauf aus dem gespeicherten Gespräch fortsetzen.',
+      nextStep:
+        cause === 'daily'
+          ? 'Am nächsten Arbeitstag denselben Lauf aus dem gespeicherten Gespräch fortsetzen.'
+          : 'Mit einer weiteren Nachricht im Dashboard fortsetzen.',
       recentEvents: timeline.slice(-8),
     });
     let sequence = snapshot.sequence;
@@ -1112,6 +1126,8 @@ export class IsolatedAgentService implements AgentController {
     if (references.length > 0) input = { ...input, images: references };
     if (!execution.claimed)
       this.tasks.markStarting(accepted, this.generation, new Date(), this.config.maxActiveRuns);
+    const { startedAt, durationMinutes } = this.tasks.runTiming(accepted.runId);
+    const deadline = agentRunDeadline(new Date(startedAt), durationMinutes);
     if (!execution.resuming && input.name === undefined) {
       // Title inference occupies the claimed slot; queued requests never invoke the model.
       const generated = await generateTaskTitle(this.config, input.task);
@@ -1288,7 +1304,8 @@ export class IsolatedAgentService implements AgentController {
           project,
           workspace.path,
           accepted.sandboxRunId,
-          npmEnabled ? token : undefined
+          npmEnabled ? token : undefined,
+          deadline.sandboxEndsAt
         )
       : undefined;
     const managerOptions: AgentManagerOptions = {
@@ -1416,7 +1433,7 @@ export class IsolatedAgentService implements AgentController {
                 dependencyTarget: project.dependencyPath,
               }),
           args,
-          limits: { ...DEFAULT_SANDBOX_LIMITS, runtimeSeconds: remainingWorkSeconds() },
+          limits: { ...DEFAULT_SANDBOX_LIMITS, runtimeSeconds: secondsUntil(deadline.pauseAt) },
         }).child,
     };
     const manager: LiveRun['manager'] = durableEnvironment
@@ -1462,7 +1479,12 @@ export class IsolatedAgentService implements AgentController {
           initialSnapshot: execution.resuming
             ? this.tasks.getTask(accepted.taskId).latestSnapshot
             : undefined,
-          onPaused: (manual) => this.pauseDurableRun(accepted.runId, manual),
+          pauseAt: deadline.pauseAt,
+          onPaused: (manual) =>
+            this.pauseDurableRun(
+              accepted.runId,
+              manual ? 'manual' : deadline.daily ? 'daily' : 'budget'
+            ),
         })
       : new PiAgentManager(managerOptions);
 
@@ -1506,8 +1528,10 @@ export class IsolatedAgentService implements AgentController {
     });
     this.latestRunId = accepted.runId;
     const started = await manager.start(input);
-    this.scheduleDeadlineWarnings(accepted.runId);
-    return this.withCapacity(started);
+    this.scheduleDeadlineWarnings(accepted.runId, deadline);
+    return this.withCapacity(
+      this.runs.has(accepted.runId) ? started : this.persistedSnapshot(accepted.runId)
+    );
   }
 
   private async handleStartFailure(error: unknown, accepted?: AcceptedRun): Promise<never> {
@@ -2751,25 +2775,43 @@ export class IsolatedAgentService implements AgentController {
     return this.tasks.snapshotForRun(runId);
   }
 
-  private scheduleDeadlineWarnings(runId: string): void {
+  private scheduleDeadlineWarnings(
+    runId: string,
+    deadline: ReturnType<typeof agentRunDeadline>
+  ): void {
     const live = this.runs.get(runId);
-    if (live === undefined) return;
-    const schedule = (delay: number, message: string): void => {
-      const idempotencyKey = randomUUID();
-      const timer = setTimeout(() => {
-        void this.sendDeadlineWarning(runId, message, idempotencyKey);
-      }, delay);
+    if (!live) return;
+    const now = Date.now();
+    if (now >= deadline.pauseAt) return;
+    const schedule = (at: number, reminder: string, message: string): void => {
+      const hex = createHash('sha256')
+        .update(`b70-deadline:${runId}:${deadline.startedAt}:${reminder}`)
+        .digest('hex');
+      const idempotencyKey = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+      const timer = setTimeout(
+        () => {
+          void this.sendDeadlineWarning(
+            runId,
+            '[Observatory-Zeitbudget] ' + message,
+            idempotencyKey
+          );
+        },
+        Math.max(0, at - Date.now())
+      );
       timer.unref();
       live.deadlineTimers.push(timer);
     };
-    const closureMs = (22 * 60 + 45 - berlinMinutes()) * 60_000 - new Date().getSeconds() * 1000;
-    if (closureMs > 0)
+    if (deadline.closureAt < deadline.pauseAt)
       schedule(
-        closureMs,
-        'Es ist 22:45 Uhr Europe/Berlin. Beginne jetzt den Arbeitsabschluss: keine neuen größeren Schritte, Dateien sichern und bis 22:55 Uhr alle Werkzeuge beenden.'
+        deadline.closureAt,
+        'closure',
+        'Es ist mindestens 22:45 Uhr Europe/Berlin. Beginne den Arbeitsabschluss, sichere die Dateien und beende alle Werkzeuge bis 22:55 Uhr.'
       );
-    schedule(FIRST_DEADLINE_WARNING_MS, FIRST_DEADLINE_MESSAGE);
-    schedule(FINAL_DEADLINE_WARNING_MS, FINAL_DEADLINE_MESSAGE);
+    const mostRecent = deadline.reminders.filter(({ at }) => at <= now).at(-1);
+    for (const reminder of deadline.reminders) {
+      if (reminder.at > now || reminder === mostRecent)
+        schedule(reminder.at, String(reminder.percent), RUN_TIME_REMINDERS[reminder.percent]);
+    }
   }
 
   private async sendDeadlineWarning(

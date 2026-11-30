@@ -489,8 +489,7 @@ export type AppPreview = z.infer<typeof AppPreviewSchema>;
 
 /** Model-ready image copies, independent of original file size at selection. */
 export const MAX_AGENT_INPUT_BODY_BYTES = 8 * 1024 * 1024;
-// Four reference copies plus two tool screenshots must fit the 16 MiB vision relay.
-// This is an automatic encoding target, not a limit on selected original files.
+// Automatic encoding target for uploaded model-ready reference copies.
 export const AGENT_MODEL_IMAGE_TARGET_BYTES = 1024 * 1024;
 export const AgentInputImageSchema = z
   .object({
@@ -557,12 +556,21 @@ export const ProjectArchitectureSchema = z
 export type ProjectArchitecture = z.infer<typeof ProjectArchitectureSchema>;
 export type ArchitectureNode = ProjectArchitecture['nodes'][number];
 
+export const AGENT_RUN_DURATIONS_MINUTES = [30, 60, 120, 180] as const;
+export const DEFAULT_AGENT_RUN_DURATION_MINUTES = 60;
+export type AgentRunDurationMinutes = (typeof AGENT_RUN_DURATIONS_MINUTES)[number];
+export const AgentRunDurationMinutesSchema = z.custom<AgentRunDurationMinutes>(
+  (value) => AGENT_RUN_DURATIONS_MINUTES.some((minutes) => value === minutes),
+  'Expected a task duration of 30, 60, 120 or 180 minutes.'
+);
+
 export const StartAgentRunRequestSchema = z
   .object({
     projectId: z.string().uuid().optional(),
     architectureTarget: ArchitectureTargetSchema.optional(),
     task: z.string().trim().min(1).max(65_536),
     images: AgentInputImagesSchema.optional(),
+    durationMinutes: AgentRunDurationMinutesSchema.optional(),
     name: z.string().trim().min(1).max(160).optional(),
     /** Stable client-generated key; retries with the same content reuse one run. */
     idempotencyKey: z.string().uuid().optional(),
@@ -767,6 +775,7 @@ export const DurableTaskSummarySchema = z
     title: z.string().min(1).max(160),
     projectId: z.string().uuid().default('00000000-0000-4000-8000-000000000000'),
     projectName: z.string().min(1).max(160).default('Standardprojekt'),
+    durationMinutes: AgentRunDurationMinutesSchema.optional(),
     architectureTarget: ArchitectureTargetSchema.optional(),
     status: DurableTaskStatusSchema,
     version: z.number().int().positive(),

@@ -598,6 +598,11 @@ const en = {
   'agent.appStatus.running': 'App preview: running on the LAN',
   'agent.appStatus.failed': 'App preview: failed / exited',
 
+  'agent.duration': 'Time limit',
+  'agent.duration.30': '30 minutes',
+  'agent.duration.60': '1 hour (default)',
+  'agent.duration.120': '2 hours',
+  'agent.duration.180': '3 hours',
   'agent.name': 'Short name',
   'agent.optional': 'optional',
   'agent.namePlaceholder': 'e.g. simplify the UI',
@@ -1419,6 +1424,11 @@ const de: Record<TranslationKey, string> = {
   'agent.appStatus.running': 'App-Vorschau: läuft im Heimnetz',
   'agent.appStatus.failed': 'App-Vorschau: fehlgeschlagen / beendet',
 
+  'agent.duration': 'Maximale Laufzeit',
+  'agent.duration.30': '30 Minuten',
+  'agent.duration.60': '1 Stunde (Standard)',
+  'agent.duration.120': '2 Stunden',
+  'agent.duration.180': '3 Stunden',
   'agent.name': 'Kurzname',
   'agent.optional': 'optional',
   'agent.namePlaceholder': 'z. B. UI vereinfachen',

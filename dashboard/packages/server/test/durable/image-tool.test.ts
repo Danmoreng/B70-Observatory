@@ -181,8 +181,6 @@ it.each([
         const firstPaths = pathsOf(result);
         const lastPaths = pathsOf(latest);
         const webSize = legacy ? { width: 1536, height: 1024 } : { width: 1920, height: 1280 };
-        const label = `Werkzeugbild ${count} (generate_image)`;
-        expect(latest?.content).toContainEqual({ type: 'text', text: '[' + label + ']' });
         expect(latest?.content).toContainEqual({
           type: 'image',
           mimeType: 'image/webp',

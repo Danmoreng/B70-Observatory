@@ -3,7 +3,14 @@ import { useWorkspaceSplit } from '../composables/useWorkspaceSplit.js';
 import { readTaskView, writeTaskView } from '../lib/task-view-state.js';
 import { engineMode } from '../composables/useEngineMode.js';
 import { computed, onBeforeUnmount, onMounted, onUnmounted, ref, watch } from 'vue';
-import type { AgentInputImage, AgentRunResult, AgentRunSnapshot } from '@observatory/contracts';
+import {
+  AGENT_RUN_DURATIONS_MINUTES,
+  DEFAULT_AGENT_RUN_DURATION_MINUTES,
+  type AgentInputImage,
+  type AgentRunDurationMinutes,
+  type AgentRunResult,
+  type AgentRunSnapshot,
+} from '@observatory/contracts';
 import { reduceAgentSnapshot, useAgentCockpit } from '../composables/useAgentCockpit.js';
 import { useAppRoute } from '../composables/useAppRoute.js';
 import {
@@ -68,6 +75,7 @@ const {
 const { appRoute, navigateTo } = useAppRoute();
 const showTaskDialog = ref(false);
 const task = ref('');
+const durationMinutes = ref<AgentRunDurationMinutes>(DEFAULT_AGENT_RUN_DURATION_MINUTES);
 const taskImages = ref<AgentInputImage[]>([]);
 const preparingImages = ref(false);
 const dictating = ref(false);
@@ -387,6 +395,7 @@ async function startRun(): Promise<void> {
   const ok = await cockpit.start({
     projectId: projectId.value,
     task: sentText,
+    durationMinutes: durationMinutes.value,
     ...(sentImages.length === 0 ? {} : { images: sentImages }),
     ...(name.value.trim() === '' ? {} : { name: name.value }),
   });
@@ -395,6 +404,7 @@ async function startRun(): Promise<void> {
     if (task.value === sentText) task.value = '';
     if (taskImages.value === sentImages) taskImages.value = [];
     name.value = '';
+    durationMinutes.value = DEFAULT_AGENT_RUN_DURATION_MINUTES;
   }
 }
 
@@ -785,6 +795,20 @@ watch(selectedTask, (detail) => {
               maxlength="160"
               :placeholder="t('agent.namePlaceholder')"
             />
+            <label for="agent-duration">{{ t('agent.duration') }}</label>
+            <select
+              id="agent-duration"
+              v-model="durationMinutes"
+              :disabled="submitting || creatingProject"
+            >
+              <option
+                v-for="minutes in AGENT_RUN_DURATIONS_MINUTES"
+                :key="minutes"
+                :value="minutes"
+              >
+                {{ t(`agent.duration.${minutes}`) }}
+              </option>
+            </select>
             <label for="agent-task">{{ t('agent.task') }}</label>
             <textarea
               id="agent-task"

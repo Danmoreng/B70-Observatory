@@ -1,6 +1,5 @@
 export {
   DEFAULT_SANDBOX_LIMITS,
-  RUN_DEADLINE_POLICY,
   SandboxConfigurationError,
   buildBubblewrapArguments,
   buildSystemdScopeArguments,

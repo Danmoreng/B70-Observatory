@@ -1,13 +1,6 @@
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
 import { createCodingTools } from '@earendil-works/pi-durable/tools';
-import {
-  defineExtension,
-  defineTool,
-  GenerationTask,
-  hook,
-  type ToolRegistration,
-} from '@earendil-works/pi-durable';
-import type { Message } from '@earendil-works/pi-ai';
+import { defineExtension, defineTool, type ToolRegistration } from '@earendil-works/pi-durable';
 import { obj, str, type Schema } from '@earendil-works/pi-schema';
 import { getOrThrow, type ExecutionEnv } from '@earendil-works/pi-durable/env';
 import { registerBrowserTools, registerDesktopTools } from '@observatory/runner';
@@ -69,17 +62,11 @@ export function createDashboardTools(browser: boolean, desktop = false) {
   return defineExtension({
     name: 'b70-coding',
     tools,
-    hooks: [
-      hook(GenerationTask, {
-        beforeRequest: (request) => ({ messages: trimModelImages(request.messages) }),
-      }),
-    ],
     sections: [
       {
         key: 'b70-tools',
         render: () =>
           'Du arbeitest in /workspace in einer isolierten Entwicklungsumgebung. Nutze read, edit, write und bash. Bilder aus read, Browser- und Desktop-Tools kannst du sehen. ' +
-          'Automatisch eingebettete Bilder unmittelbar nach Werkzeugergebnissen stammen von diesen Werkzeugaufrufen und gehören zu diesem Zeitpunkt im Verlauf. ' +
           'Bei generate_image reicht prompt. Setze directory auf den Zielordner, wenn die App Bilder dort erwartet. Verwende den zurückgegebenen webPath direkt in der App. Mit read und previewPath kannst du das Bild später erneut ansehen. Für zusätzliche Bildbearbeitung stehen magick und ffmpeg in bash bereit. ' +
           (desktop
             ? 'Für native GUI-Tests: baue die Anwendung mit bash, starte desktop_start und desktop_launch, prüfe mit desktop_observe und desktop_action. Verwende für Eingaben die snapshot-ID und Pixelkoordinaten des neuesten Desktop-Bildes. Eine neue Laufzeit hat einen neuen Desktop; Quellcode bleibt im Workspace erhalten. '
@@ -127,53 +114,4 @@ export async function sandboxToolCall(
     output: parsed.content ?? [{ type: 'text' as const, text: 'No sandbox tool result.' }],
     isError: parsed.isError,
   };
-}
-
-export function trimModelImages(messages: readonly Message[]): Message[] {
-  // Keep pixels with their original results. Pi's OpenAI adapter can then
-  // attach them to that tool round when serializing the request.
-  const toolImages = new Set<string>();
-  const toolPositions = new Set<string>();
-  for (let index = messages.length - 1; index >= 0 && toolImages.size < 2; index--) {
-    const message = messages[index]!;
-    if (message.role !== 'toolResult') continue;
-    for (let part = message.content.length - 1; part >= 0 && toolImages.size < 2; part--) {
-      const block = message.content[part]!;
-      if (block.type !== 'image' || toolImages.has(block.data)) continue;
-      toolImages.add(block.data);
-      toolPositions.add(`${index}:${part}`);
-    }
-  }
-  let userImages = 0;
-  for (const message of messages) {
-    if (message.role === 'user' && Array.isArray(message.content))
-      userImages += message.content.filter((block) => block.type === 'image').length;
-  }
-  let number = 0;
-  return messages.map((message, index) => {
-    if (
-      (message.role !== 'user' && message.role !== 'toolResult') ||
-      !Array.isArray(message.content) ||
-      !message.content.some((block) => block.type === 'image')
-    )
-      return message;
-    const content = message.content.flatMap((block, part) => {
-      if (block.type !== 'image') return [block];
-      if (message.role === 'user') {
-        if (userImages-- <= 4) return [block];
-        return [
-          {
-            type: 'text' as const,
-            text: 'Älteres Bild aus dem Modellkontext entfernt; es bleibt im Gespräch gespeichert.',
-          },
-        ];
-      }
-      const label = {
-        type: 'text' as const,
-        text: `[Werkzeugbild ${++number} (${message.toolName})]`,
-      };
-      return toolPositions.has(`${index}:${part}`) ? [label, block] : [label];
-    });
-    return { ...message, content };
-  });
 }

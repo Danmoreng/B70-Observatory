@@ -4,6 +4,8 @@ import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import {
   ArchitectureTargetSchema,
+  DEFAULT_AGENT_RUN_DURATION_MINUTES,
+  type AgentRunDurationMinutes,
   StartAgentRunRequestSchema,
   AgentRunSnapshotSchema,
   canTransitionRun,
@@ -180,6 +182,7 @@ interface TaskRow {
   project_id: string;
   project_name: string;
   architecture_target_json: string | null;
+  duration_minutes: number;
   status: string;
   version: number;
   created_at: string;
@@ -517,6 +520,10 @@ function digestRequest(input: StartAgentRunRequest): string {
           ? {}
           : { architectureTarget: input.architectureTarget }),
         name: input.name?.trim() ?? null,
+        ...(input.durationMinutes === undefined ||
+        input.durationMinutes === DEFAULT_AGENT_RUN_DURATION_MINUTES
+          ? {}
+          : { durationMinutes: input.durationMinutes }),
         ...(input.images === undefined ? {} : { images: input.images }),
       })
     )
@@ -599,6 +606,7 @@ function summaryFromRow(row: TaskRow) {
     title: row.title,
     projectId: row.project_id,
     projectName: row.project_name,
+    durationMinutes: row.duration_minutes,
     ...(row.architecture_target_json == null
       ? {}
       : {
@@ -700,6 +708,12 @@ export class AgentTaskStore {
       );
       ensureColumn(this.database, 'agent_projects', 'archived', 'INTEGER NOT NULL DEFAULT 0');
       ensureColumn(this.database, 'agent_tasks', 'project_id', 'TEXT');
+      ensureColumn(
+        this.database,
+        'agent_tasks',
+        'duration_minutes',
+        `INTEGER NOT NULL DEFAULT ${DEFAULT_AGENT_RUN_DURATION_MINUTES}`
+      );
       ensureColumn(this.database, 'agent_tasks', 'architecture_target_json', 'TEXT');
       ensureColumn(this.database, 'agent_runs', 'result_revision', 'TEXT');
       ensureColumn(this.database, 'agent_runs', 'files_changed', 'INTEGER');
@@ -939,13 +953,14 @@ export class AgentTaskStore {
         input.name?.trim() || input.task.trim().split('\n')[0]?.slice(0, 160) || 'Agent task';
       this.database
         .prepare(
-          "INSERT INTO agent_tasks(id,title,project_id,architecture_target_json,status,version,created_at,updated_at) VALUES(?,?,?,?,'open',1,?,?)"
+          "INSERT INTO agent_tasks(id,title,project_id,architecture_target_json,duration_minutes,status,version,created_at,updated_at) VALUES(?,?,?,?,?,'open',1,?,?)"
         )
         .run(
           taskId,
           title,
           projectId,
           input.architectureTarget === undefined ? null : JSON.stringify(input.architectureTarget),
+          input.durationMinutes ?? DEFAULT_AGENT_RUN_DURATION_MINUTES,
           now,
           now
         );
@@ -2167,7 +2182,7 @@ export class AgentTaskStore {
       const result = this.database
         .prepare(
           `UPDATE agent_runs SET status='starting',version=version+1,owner_generation=?,
-             lease_expires_at=?,job_instance_id=?,started_at=? WHERE id=? AND status='queued'`
+             lease_expires_at=?,job_instance_id=?,started_at=COALESCE(started_at,?) WHERE id=? AND status='queued'`
         )
         .run(ownerGeneration, lease, run.sandboxRunId, now, run.runId);
       if (Number(result.changes) !== 1) throw new Error('run is not queued');
@@ -2547,12 +2562,24 @@ export class AgentTaskStore {
    * queued` edge defined by canRecoverRun in contracts/agent-state.ts; it is
    * deliberately not a normal updateRunStatus transition.
    */
-  requeueDurableRun(runId: string): boolean {
+  runTiming(runId: string): { startedAt: string; durationMinutes: AgentRunDurationMinutes } {
+    const row = this.database
+      .prepare(
+        `SELECT r.started_at, t.duration_minutes FROM agent_runs r
+          JOIN agent_tasks t ON r.task_id=t.id WHERE r.id=?`
+      )
+      .get(runId) as
+      { started_at: string | null; duration_minutes: AgentRunDurationMinutes } | undefined;
+    if (!row?.started_at) throw new TaskStoreError('persistence', 'The run has no start time.');
+    return { startedAt: row.started_at, durationMinutes: row.duration_minutes };
+  }
+
+  requeueDurableRun(runId: string, resetStart = false): boolean {
     const result = this.database
       .prepare(
-        "UPDATE agent_runs SET status='queued',owner_generation=NULL,lease_expires_at=NULL,finished_at=NULL,version=version+1 WHERE id=? AND status='interrupted' AND profile_id='durable-v1'"
+        "UPDATE agent_runs SET status='queued',owner_generation=NULL,lease_expires_at=NULL,finished_at=NULL,started_at=CASE WHEN ? THEN NULL ELSE started_at END,version=version+1 WHERE id=? AND status='interrupted' AND profile_id='durable-v1'"
       )
-      .run(runId);
+      .run(resetStart ? 1 : 0, runId);
     this.snapshotCache.delete(runId);
     return Number(result.changes) === 1;
   }
@@ -2827,7 +2854,7 @@ export class AgentTaskStore {
   listTasks(includeArchived = false): DurableTaskList {
     const rows = this.database
       .prepare(
-        `SELECT t.id,t.title,t.project_id,p.name AS project_name,t.architecture_target_json,t.status,t.version,t.created_at,t.updated_at,
+        `SELECT t.id,t.title,t.project_id,p.name AS project_name,t.architecture_target_json,t.duration_minutes,t.status,t.version,t.created_at,t.updated_at,
                 r.id AS run_id,r.task_id AS run_task_id,r.turn_id,r.status AS run_status,
                 r.version AS run_version,r.profile_id,r.base_revision,r.result_revision,r.files_changed,r.check_status,
                 r.created_at AS run_created_at,r.started_at,r.finished_at,r.reason,

@@ -592,6 +592,15 @@ describe('Agent Cockpit UI fixtures', () => {
         const start = wrapper.get<HTMLButtonElement>(
           'form.agent-form button[type="submit"]'
         ).element;
+        const duration = wrapper.get<HTMLSelectElement>('#agent-duration');
+        expect(duration.element.value).toBe('60');
+        expect([...duration.element.options].map((option) => option.value)).toEqual([
+          '30',
+          '60',
+          '120',
+          '180',
+        ]);
+        await duration.setValue('180');
         await wrapper.get('#agent-task').setValue('Check the project assignment');
         expect(select.value).toBe(project.id);
         expect(select.selectedOptions[0]?.textContent?.trim()).toBe('Morhuhn');
@@ -608,7 +617,7 @@ describe('Agent Cockpit UI fixtures', () => {
         await flushPromises();
         if (available) {
           expect(startAgentRun).toHaveBeenCalledWith(
-            expect.objectContaining({ projectId: project.id })
+            expect.objectContaining({ projectId: project.id, durationMinutes: 180 })
           );
         } else {
           expect(wrapper.text()).toContain('This project is unavailable.');

@@ -42,7 +42,7 @@ import { validateAgentImage } from '@observatory/runner';
 import { readWorkspaceInstructions } from './instructions.js';
 import { createDashboardTools, sandboxToolCall } from './tools.js';
 import { createSubagentTools } from './subagents.js';
-import { assertMayStartWork, remainingWorkSeconds } from './working-hours.js';
+import { agentRunDeadline, assertMayStartWork } from './working-hours.js';
 import { ENGINE_RECOVERY_MS, ENGINE_RETRY_POLICY } from './model-recovery.js';
 
 const MAX_TEXT = 262_144;
@@ -91,7 +91,8 @@ export interface DurableManagerOptions extends Pick<
   desktop?: boolean;
   closeEnvironment: () => Promise<void>;
   initialSnapshot?: AgentRunSnapshot;
-  /** Called after persisting the harness at the PC-wide deadline. */
+  pauseAt?: number;
+  /** Called after persisting the harness for a manual or timed pause. */
   onPaused?: (manual: boolean) => Promise<void> | void;
   extraTools?: ToolRegistration[];
   modelRequestTimeoutMs?: number;
@@ -118,7 +119,6 @@ export class DurableAgentManager {
   private closed = false;
   private closePromise?: Promise<void>;
   private hardTimer?: ReturnType<typeof setTimeout>;
-  private endAt = 0;
   private monitoring?: Promise<void>;
   private projectionError?: unknown;
   private readonly completedMessages = new Map<number, number>();
@@ -194,7 +194,8 @@ export class DurableAgentManager {
   }
   async start(input: StartAgentRunRequest): Promise<AgentRunSnapshot> {
     assertMayStartWork();
-    this.endAt = Date.now() + Math.max(1_000, remainingWorkSeconds() * 1000 - 30_000);
+    const pauseAt =
+      this.options.pauseAt ?? agentRunDeadline(new Date(), input.durationMinutes).pauseAt;
     await mkdir(dirname(this.options.storagePath), { recursive: true, mode: 0o700 });
     const registry = createRegistry();
     registry.install(createDashboardTools(this.options.browser, this.options.desktop));
@@ -319,14 +320,18 @@ export class DurableAgentManager {
         text: this.options.memoryContext,
         state: 'complete',
       });
+    if (Date.now() >= pauseAt) {
+      await this.pause(false);
+      return this.snapshot();
+    }
     this.setState({ status: 'running', name: input.name, task: input.task });
     const submission = await this.submit(input.task, this.options.requestId, 'task', input.images);
     this.monitoring = this.monitor(submission);
     this.hardTimer = setTimeout(
       () => {
-        void this.pause(false).catch(() => undefined);
+        if (this.state.status === 'running') void this.pause(false).catch(() => undefined);
       },
-      Math.max(1, this.endAt - Date.now())
+      Math.max(1, pauseAt - Date.now())
     );
     this.hardTimer.unref();
     return this.snapshot();

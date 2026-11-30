@@ -192,37 +192,45 @@ describe('task queue service', () => {
     expect(reopened.occupiedRunCount()).toBe(2);
   });
 
-  it('does not automatically resume an explicitly paused saved conversation', async () => {
-    const { root, config, service, store, relay } = fixture();
-    const first = await service.start({ name: 'Manually paused', task: 'Stay paused' });
-    const queued = store.claimNextQueuedRun(2, 'old-owner')!;
-    store.recoverInterrupted();
-    const directory = join(root, 'durable', queued.accepted.taskId);
-    mkdirSync(directory, { recursive: true });
-    writeFileSync(
-      join(directory, 'active.json'),
-      JSON.stringify({
-        accepted: queued.accepted,
-        input: queued.input,
-        projectId: queued.accepted.projectId,
-        suspended: 'manual',
-      })
-    );
-    await service.close();
-    services.splice(services.indexOf(service), 1);
-    const reopened = new AgentTaskStore(join(root, 'tasks.sqlite'));
-    const next = new IsolatedAgentService(config, relay, reopened);
-    services.push(next);
-    const launch = captureLaunch(next, reopened);
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => new Response('ok'))
-    );
-    await next.resumeDurableWork();
-    expect(launch).not.toHaveBeenCalled();
-    expect(reopened.snapshotForRun(first.runId!).status).toBe('failed');
-    expect(reopened.occupiedRunCount()).toBe(0);
-  });
+  it.each(['manual', 'budget', 'expired'] as const)(
+    'does not automatically resume a saved conversation after %s',
+    async (pause) => {
+      const { root, config, service, store, relay } = fixture();
+      const first = await service.start({
+        name: 'Paused task',
+        task: 'Stay paused',
+        durationMinutes: 30,
+      });
+      const queued = store.claimNextQueuedRun(2, 'old-owner')!;
+      store.recoverInterrupted();
+      const directory = join(root, 'durable', queued.accepted.taskId);
+      mkdirSync(directory, { recursive: true });
+      writeFileSync(
+        join(directory, 'active.json'),
+        JSON.stringify({
+          accepted: queued.accepted,
+          input: queued.input,
+          projectId: queued.accepted.projectId,
+          ...(pause === 'expired' ? {} : { suspended: pause }),
+        })
+      );
+      if (pause === 'expired') vi.setSystemTime(new Date('2026-11-12T14:35:00Z'));
+      await service.close();
+      services.splice(services.indexOf(service), 1);
+      const reopened = new AgentTaskStore(join(root, 'tasks.sqlite'));
+      const next = new IsolatedAgentService(config, relay, reopened);
+      services.push(next);
+      const launch = captureLaunch(next, reopened);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => new Response('ok'))
+      );
+      await next.resumeDurableWork();
+      expect(launch).not.toHaveBeenCalled();
+      expect(reopened.snapshotForRun(first.runId!).status).toBe('failed');
+      expect(reopened.occupiedRunCount()).toBe(0);
+    }
+  );
 
   it('gives the agent a project-bound, retry-safe tool which creates distinct durable dashboard tasks', async () => {
     const { service, store, project } = fixture();

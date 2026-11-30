@@ -38,6 +38,46 @@ describe('durable task backlog', () => {
     expect(store.occupiedRunCount()).toBe(2);
   });
 
+  it('persists the selected budget and starts counting at dispatch across recovery and follow-ups', () => {
+    const store = fixture();
+    const input = {
+      task: 'Timeboxed task',
+      durationMinutes: 180 as const,
+      idempotencyKey: randomUUID(),
+    };
+    const accepted = store.acceptRun(input, options);
+    expect(store.getTask(accepted.taskId).task.durationMinutes).toBe(180);
+    expect(() => store.runTiming(accepted.runId)).toThrow('The run has no start time');
+    expect(store.queuedRun(accepted.runId)?.input.durationMinutes).toBe(180);
+    expect(() => store.acceptRun({ ...input, durationMinutes: 30 }, options)).toThrow(
+      /idempotency key/
+    );
+
+    store.claimNextQueuedRun(2, 'owner');
+    const started = store.runTiming(accepted.runId);
+    const recoveredAt = new Date(Date.parse(started.startedAt) + 60_000);
+    store.recoverInterrupted(recoveredAt);
+    expect(store.requeueDurableRun(accepted.runId)).toBe(true);
+    store.markStarting(accepted, 'new-owner', recoveredAt);
+    expect(store.runTiming(accepted.runId)).toEqual(started);
+
+    store.updateRunStatus(accepted.runId, 'running', undefined, recoveredAt, 'new-owner');
+    store.updateRunStatus(accepted.runId, 'completed', undefined, recoveredAt, 'new-owner');
+    const followup = store.acceptContinuation(
+      {
+        taskId: accepted.taskId,
+        idempotencyKey: randomUUID(),
+        message: 'Continue',
+      },
+      options
+    );
+    store.markStarting(followup, 'new-owner', recoveredAt);
+    expect(store.runTiming(followup.runId)).toEqual({
+      durationMinutes: 180,
+      startedAt: recoveredAt.toISOString(),
+    });
+  });
+
   it('keeps acknowledged requests, references and ordering across a database reopen', () => {
     const root = mkdtempSync(join(tmpdir(), 'b70-queue-'));
     roots.push(root);

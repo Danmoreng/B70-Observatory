@@ -7,14 +7,15 @@ import {
 import type { RunnerConfig } from '../runner/config.js';
 import type { AgentProject } from '@observatory/contracts';
 import { join } from 'node:path';
-import { remainingWorkSeconds } from './working-hours.js';
+import { agentRunDeadline, secondsUntil } from './working-hours.js';
 
 export function createDurableEnvironment(
   config: RunnerConfig,
   project: AgentProject,
   workspace: string,
   sandboxRunId: string,
-  npmToken?: string
+  npmToken?: string,
+  sandboxEndsAt = agentRunDeadline(new Date()).sandboxEndsAt
 ) {
   const options = {
     runId: sandboxRunId,
@@ -33,7 +34,7 @@ export function createDurableEnvironment(
     limits: {
       ...DEFAULT_SANDBOX_LIMITS,
       tasksMax: config.browserRuntimeRoot || config.desktopEnabled ? 512 : 128,
-      runtimeSeconds: remainingWorkSeconds(),
+      runtimeSeconds: secondsUntil(sandboxEndsAt),
     },
   };
   const connection = new Connection({
