@@ -10,6 +10,7 @@ import AgentCockpit from '../src/components/AgentCockpit.vue';
 import { clearAgentCockpitCache } from '../src/composables/useAgentCockpit.js';
 import { runStatusLabel } from '../src/lib/labels.js';
 import { setLocale } from '../src/lib/i18n.js';
+import { fetchAgentTasks } from '../src/lib/api.js';
 
 interface Subscriber {
   onSnapshot: (snapshot: AgentRunSnapshot) => void;
@@ -61,6 +62,7 @@ afterEach(() => {
   clearAgentCockpitCache();
   mockState.snapshot = undefined;
   mockState.subscriber = undefined;
+  vi.mocked(fetchAgentTasks).mockResolvedValue({ items: [], activeTaskIds: [] });
 });
 
 async function mountCockpit(snapshot: AgentRunSnapshot): Promise<ReturnType<typeof mount>> {
@@ -175,6 +177,107 @@ describe('Tasks page availability wording', () => {
     await flushPromises();
     expect(wrapper.get('.cockpit-heading .live-chip').text()).toBe('Agent connecting …');
     expect(wrapper.text()).not.toContain('Agent live');
+    wrapper.unmount();
+  });
+
+  const storedTaskSummary = {
+    id: '11111111-1111-4111-8111-111111111111',
+    title: 'Existing stored task',
+    projectId: '22222222-2222-4222-8222-222222222222',
+    projectName: 'Stored project',
+    status: 'open' as const,
+    version: 1,
+    createdAt: '2026-11-30T10:00:00.000Z',
+    updatedAt: '2026-11-30T10:00:00.000Z',
+    latestRun: {
+      id: '33333333-3333-4333-8333-333333333333',
+      taskId: '11111111-1111-4111-8111-111111111111',
+      turnId: '44444444-4444-4444-8444-444444444444',
+      status: 'completed' as const,
+      version: 1,
+      profileId: 'default',
+      baseRevision: 'a'.repeat(40),
+      checkStatus: 'not_run' as const,
+      createdAt: '2026-11-30T10:00:00.000Z',
+    },
+  };
+
+  it('keeps task metadata visible and read-only when the runner is disabled (EN)', async () => {
+    vi.mocked(fetchAgentTasks).mockResolvedValue({
+      items: [storedTaskSummary],
+      activeTaskIds: [],
+    });
+    const disabled = AgentRunSnapshotSchema.parse({
+      service: SERVICE_NAME,
+      enabled: false,
+      status: 'disabled',
+      sequence: 0,
+      pendingSteering: 0,
+      timeline: [],
+    });
+    const wrapper = await mountCockpit(disabled);
+    expect(wrapper.find('.cockpit-disabled h3').text()).toBe('Agent execution disabled');
+    expect(wrapper.find('.cockpit-disabled').text()).toContain(
+      'Task metadata below remains readable'
+    );
+    // Metadata stays visible and usable...
+    expect(wrapper.find('.task-table-row').exists()).toBe(true);
+    expect(wrapper.find('.task-load-error').exists()).toBe(false);
+    // ...but the runner-dependent start action is disabled with its reason.
+    const newTask = wrapper.find('.task-overview-actions .primary-button');
+    expect(newTask.attributes('disabled')).toBeDefined();
+    expect(wrapper.find('.overview-disabled-reason').text()).toContain(
+      'Start and write actions are disabled'
+    );
+    expect(wrapper.text()).not.toContain('Agent live');
+    wrapper.unmount();
+  });
+
+  it('shows an honest load-error state instead of "no tasks" when metadata cannot be loaded (EN)', async () => {
+    vi.mocked(fetchAgentTasks).mockRejectedValue(new Error('service unavailable'));
+    const unreachable = AgentRunSnapshotSchema.parse({
+      service: SERVICE_NAME,
+      enabled: false,
+      status: 'unreachable',
+      sequence: 0,
+      pendingSteering: 0,
+      reason: 'The configured isolated runner is unreachable.',
+      timeline: [],
+    });
+    const wrapper = await mountCockpit(unreachable);
+    expect(wrapper.find('.task-load-error').exists()).toBe(true);
+    expect(wrapper.find('.task-load-error').text()).toContain(
+      'Task metadata could not be loaded'
+    );
+    expect(wrapper.find('.task-load-error').text()).toContain('Reconnect');
+    expect(wrapper.find('.task-load-error').text()).toContain('Reload');
+    expect(wrapper.text()).not.toContain('No stored tasks yet.');
+    // The reload action re-triggers the load.
+    vi.mocked(fetchAgentTasks).mockResolvedValue({ items: [], activeTaskIds: [] });
+    await wrapper.find('.task-load-error .text-button').trigger('click');
+    await flushPromises();
+    expect(vi.mocked(fetchAgentTasks)).toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it('renders the new messages in German', async () => {
+    setLocale('de');
+    vi.mocked(fetchAgentTasks).mockResolvedValue({
+      items: [storedTaskSummary],
+      activeTaskIds: [],
+    });
+    const disabled = AgentRunSnapshotSchema.parse({
+      service: SERVICE_NAME,
+      enabled: false,
+      status: 'disabled',
+      sequence: 0,
+      pendingSteering: 0,
+      timeline: [],
+    });
+    const wrapper = await mountCockpit(disabled);
+    expect(wrapper.find('.cockpit-disabled-next').text()).toContain('Server-Konfiguration prüfen');
+    expect(wrapper.find('.overview-disabled-reason').text()).toContain('deaktiviert');
+    expect(wrapper.find('.task-table-row').exists()).toBe(true);
     wrapper.unmount();
   });
 

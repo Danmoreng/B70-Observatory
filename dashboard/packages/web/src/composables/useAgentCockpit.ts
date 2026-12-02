@@ -197,6 +197,7 @@ export interface AgentCockpitState {
   selectedTaskId: Ref<string | undefined>;
   selectedTask: Ref<DurableTaskDetail | undefined>;
   tasksLoading: Ref<boolean>;
+  tasksLoadError: Ref<boolean>;
   start: (input: StartAgentRunRequest) => Promise<boolean>;
   steer: (message: string) => Promise<boolean>;
   cancel: () => Promise<boolean>;
@@ -244,6 +245,7 @@ export function useAgentCockpit(): AgentCockpitState {
   const projects = ref<AgentProject[]>([]);
   const projectsLoading = ref(true);
   const tasks = ref<DurableTaskList>(taskListCache);
+  const tasksLoadError = ref(false);
   const selectedTaskId = ref<string>();
   const selectedTask = ref<DurableTaskDetail>();
   const tasksLoading = ref(false);
@@ -493,6 +495,7 @@ export function useAgentCockpit(): AgentCockpitState {
       if (disposed || generation !== listGeneration) return;
       taskListCache = next;
       tasks.value = next;
+      tasksLoadError.value = false;
       const selectedStillExists = next.items.some((item) => item.id === selectedTaskId.value);
       if (!selectedStillExists && selectedTaskId.value !== undefined) {
         showTaskList();
@@ -501,7 +504,10 @@ export function useAgentCockpit(): AgentCockpitState {
       const preferred = selectedTaskId.value;
       if (preferred !== undefined) await reselectTask(preferred);
     } catch {
-      // Runner availability is already represented by the main snapshot.
+      // Runner availability is already represented by the main snapshot; keep
+      // the honest failure state so the UI can offer a retry instead of an
+      // empty-looking "no tasks" state.
+      tasksLoadError.value = true;
     }
   };
 
@@ -1082,6 +1088,7 @@ export function useAgentCockpit(): AgentCockpitState {
     showTaskList,
     removeTask,
     refreshTasks,
+    tasksLoadError,
     reconnect,
   };
 }
