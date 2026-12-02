@@ -2,13 +2,10 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   cpSync,
-  existsSync,
-  mkdirSync,
   readFileSync,
   readdirSync,
   rmSync,
-  statSync,
-  writeFileSync,
+  lstatSync,
 } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { stageApprovedDesktop, stageApprovedBrowsers } from './desktop-artifact.js';
@@ -96,7 +93,7 @@ function filesBelow(root: string): string[] {
   const visit = (directory: string): void => {
     for (const name of readdirSync(directory).sort()) {
       const path = join(directory, name);
-      const stat = statSync(path);
+      const stat = lstatSync(path);
       if (stat.isDirectory()) visit(path);
       else if (stat.isFile()) files.push(path);
       else fail('Release output contains an unsupported file type.');
@@ -130,75 +127,64 @@ try {
   fail(error instanceof Error ? error.message : 'Cannot stage the approved desktop runtime.');
 }
 
-let buildLog = '';
+const memory = run(
+  [
+    join(cwd, 'node_modules', '.bin', 'tsx'),
+    join(cwd, 'ops', 'memory', 'stage-release.ts'),
+    '/runtime/memory',
+    join(cwd, 'build', 'memory-runtime'),
+  ],
+  cwd,
+  60_000
+);
+let buildLog = `\n## Stage approved memory runtime\n${memory.log}`;
+if (!memory.ok) fail('Memory runtime could not be staged; the active version was not changed.', buildLog);
+
 for (const command of config.commands) {
   const result = run(command.argv, cwd, 20 * 60_000);
   buildLog += `\n## ${command.label}\n${result.log}`;
   if (!result.ok) fail(`${command.label} failed; the active version was not changed.`, buildLog);
 }
 
+// Publish the same complete artifact as the normal production build. A second
+// bundling pass here used to omit the native modules and change bundle flags.
+const prepared = join(cwd, 'build', 'observatory-release');
 const artifact = join(workspace, '.b70-release');
-rmSync(artifact, { recursive: true, force: true });
-mkdirSync(join(artifact, 'web'), { recursive: true, mode: 0o755 });
-mkdirSync(join(artifact, 'runtime'), { recursive: true, mode: 0o755 });
-
-const esbuild = join(cwd, 'node_modules', '.bin', 'esbuild');
-for (const [entry, output, format] of [
-  ['packages/server/dist/index.js', 'server.cjs', 'cjs'],
-  ['packages/server/dist/runner/main.js', 'runner.mjs', 'esm'],
-] as const) {
-  const bundled = run(
-    [
-      esbuild,
-      join(cwd, entry),
-      '--bundle',
-      '--platform=node',
-      `--format=${format}`,
-      '--target=node24',
-      '--packages=bundle',
-      `--outfile=${join(artifact, output)}`,
-    ],
-    cwd,
-    5 * 60_000
-  );
-  buildLog += `\n## Bundle ${output}\n${bundled.log}`;
-  if (!bundled.ok) fail(`Bundling ${output} failed; the active version was not changed.`, buildLog);
-  const syntax = run(['/usr/bin/node', '--check', join(artifact, output)], cwd, 60_000);
-  buildLog += syntax.log;
-  if (!syntax.ok) fail(`Syntax check for ${output} failed.`, buildLog);
+let artifactDigest: string;
+try {
+  const manifestPath = join(prepared, 'manifest.json');
+  if (!lstatSync(manifestPath).isFile()) throw new Error('Invalid production manifest.');
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
+    version: number;
+    target: string;
+    revision: string;
+    compatibility: number;
+    artifactDigest: string;
+    files: Array<{ file: string; sha256: string }>;
+  };
+  const declared = manifest.files;
+  const actual = filesBelow(prepared)
+    .filter((path) => path !== manifestPath)
+    .map((path) => ({
+      file: relative(prepared, path),
+      sha256: createHash('sha256').update(readFileSync(path)).digest('hex'),
+    }));
+  const names = new Set(actual.map(({ file }) => file));
+  const required = ['server.cjs', 'runner.mjs', 'web/index.html', 'runtime/memory/vec0.so',
+    'runtime/pi-env', 'node_modules/sharp/package.json'];
+  artifactDigest = createHash('sha256').update(JSON.stringify(actual)).digest('hex');
+  if (
+    manifest.version !== 1 || manifest.target !== 'observatory' ||
+    manifest.revision !== config.revision || manifest.compatibility !== 1 ||
+    manifest.artifactDigest !== artifactDigest ||
+    JSON.stringify(declared) !== JSON.stringify(actual) ||
+    !required.every((file) => names.has(file))
+  ) throw new Error('Production artifact does not match the selected release and manifest.');
+  rmSync(artifact, { recursive: true, force: true });
+  cpSync(prepared, artifact, { recursive: true, dereference: false, errorOnExist: true });
+} catch (error) {
+  fail(error instanceof Error ? error.message : 'Production artifact verification failed.', buildLog);
 }
-
-cpSync(join(cwd, 'packages', 'web', 'dist'), join(artifact, 'web'), { recursive: true });
-// The ordinary build prepares the complete immutable Durable runtime (worker,
-// pi-env, tool clients, and optional desktop). Preserve it in cockpit releases.
-const preparedRuntime = join(cwd, 'build/observatory-release/runtime');
-cpSync(
-  existsSync(join(preparedRuntime, 'pi-env')) ? preparedRuntime : join(cwd, 'packages/runner/dist'),
-  join(artifact, 'runtime'),
-  { recursive: true, dereference: true }
-);
-
-const fileDigests = filesBelow(artifact).map((path) => {
-  const file = relative(artifact, path);
-  return { file, sha256: createHash('sha256').update(readFileSync(path)).digest('hex') };
-});
-const artifactDigest = createHash('sha256').update(JSON.stringify(fileDigests)).digest('hex');
-writeFileSync(
-  join(artifact, 'manifest.json'),
-  `${JSON.stringify(
-    {
-      version: 1,
-      target: 'observatory',
-      revision: config.revision,
-      compatibility: 1,
-      artifactDigest,
-      files: fileDigests,
-    },
-    null,
-    2
-  )}\n`,
-  { encoding: 'utf8', mode: 0o644 }
-);
 
 finish({
   ok: true,

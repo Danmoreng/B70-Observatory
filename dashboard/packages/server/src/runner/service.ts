@@ -2612,7 +2612,8 @@ export class IsolatedAgentService implements AgentController {
           cpuQuotaPercent: 400,
           tasksMax: 256,
           runtimeSeconds: 60 * 60,
-          tmpBytes: 2 * 1024 * 1024 * 1024,
+          // Image integration tests enforce a 3 GiB free-space floor.
+          tmpBytes: 4 * 1024 * 1024 * 1024,
         }
       );
       const relativeArtifact = String(value.artifactRelativePath ?? '');
