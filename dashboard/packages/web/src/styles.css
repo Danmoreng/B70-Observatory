@@ -1378,6 +1378,16 @@ dd {
   font-size: 11px;
   white-space: nowrap;
 }
+.run-status-chip.queued {
+  color: var(--warn);
+  border-color: #6b5627;
+  background: #221d12;
+}
+.run-status-chip.failed {
+  color: var(--error);
+  border-color: #653c38;
+  background: #281c1c;
+}
 .runbar-main {
   min-width: 0;
 }
@@ -1819,9 +1829,14 @@ dd {
   font-size: 10px;
 }
 .task-table-status.running,
-.task-table-status.starting,
-.task-table-status.queued {
+.task-table-status.starting {
   color: var(--ok);
+}
+.task-table-status.queued {
+  color: var(--warn);
+}
+.task-table-status.failed {
+  color: var(--error);
 }
 .task-back-button {
   justify-self: start;
@@ -2866,6 +2881,11 @@ dd {
   }
 }
 
+.task-context.queued .run-status-chip {
+  color: var(--warn);
+  border-color: #6b5627;
+  background: #221d12;
+}
 .task-context.failed .run-status-chip {
   color: var(--error);
   border-color: #653c38;
