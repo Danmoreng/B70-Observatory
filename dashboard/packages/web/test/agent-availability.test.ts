@@ -281,6 +281,34 @@ describe('Tasks page availability wording', () => {
     wrapper.unmount();
   });
 
+  it('does not surface a stale load failure after a newer list load succeeds', async () => {
+    let rejectFirst: (cause: unknown) => void = () => {};
+    const first = new Promise((_, reject) => {
+      rejectFirst = reject;
+    });
+    vi.mocked(fetchAgentTasks)
+      .mockImplementationOnce(() => first as never)
+      .mockResolvedValue({ items: [], activeTaskIds: [] });
+    const unreachable = AgentRunSnapshotSchema.parse({
+      service: SERVICE_NAME,
+      enabled: false,
+      status: 'unreachable',
+      sequence: 0,
+      pendingSteering: 0,
+      reason: 'The configured isolated runner is unreachable.',
+      timeline: [],
+    });
+    const wrapper = await mountCockpit(unreachable);
+    await flushPromises();
+    // The stale first request fails late, after the newer successful load.
+    rejectFirst(new Error('stale failure'));
+    await flushPromises();
+    // The newer success must win: no load-error panel is shown.
+    expect(wrapper.find('.task-load-error').exists()).toBe(false);
+    expect(wrapper.find('.task-browser').exists()).toBe(true);
+    wrapper.unmount();
+  });
+
   it('maps the new snapshot status to a dedicated label', () => {
     expect(runStatusLabel(undefined, 'unreachable')).toBe('Runner unreachable');
     expect(runStatusLabel(undefined, 'disabled')).toBe('Execution disabled');

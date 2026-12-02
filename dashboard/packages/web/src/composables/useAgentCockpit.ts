@@ -504,6 +504,10 @@ export function useAgentCockpit(): AgentCockpitState {
       const preferred = selectedTaskId.value;
       if (preferred !== undefined) await reselectTask(preferred);
     } catch {
+      // Only the newest request may publish the failure state either: an
+      // older overlapping read must not turn a newer successful list into a
+      // load error.
+      if (disposed || generation !== listGeneration) return;
       // Runner availability is already represented by the main snapshot; keep
       // the honest failure state so the UI can offer a retry instead of an
       // empty-looking "no tasks" state.
