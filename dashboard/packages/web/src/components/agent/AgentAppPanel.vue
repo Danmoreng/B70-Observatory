@@ -14,8 +14,10 @@ const props = withDefaults(
     revision?: string;
     /** When false, the selected result cannot be started (e.g. the run is still active). */
     canStart?: boolean;
+    /** When false, runner-dependent start/stop actions are disabled. */
+    runnerAvailable?: boolean;
   }>(),
-  { compact: false, canStart: true }
+  { compact: false, canStart: true, runnerAvailable: true }
 );
 const app = ref<AppPreview>();
 const pendingAction = ref<'start' | 'stop'>();
@@ -132,7 +134,7 @@ onUnmounted(() => {
           v-if="canStart !== false"
           :class="link ? 'quiet-button' : 'primary-button'"
           type="button"
-          :disabled="busy || selectedIsRunning"
+          :disabled="busy || selectedIsRunning || !props.runnerAvailable"
           @click="act('start')"
         >
           {{ pendingAction === 'start' ? t('agent.appWorking') : t('agent.appStart') }}
@@ -149,7 +151,7 @@ onUnmounted(() => {
           v-if="['running', 'starting'].includes(app?.status ?? '')"
           class="text-button"
           type="button"
-          :disabled="busy"
+          :disabled="busy || !props.runnerAvailable"
           @click="act('stop')"
         >
           {{ pendingAction === 'stop' ? t('agent.appStopping') : t('agent.appStop') }}

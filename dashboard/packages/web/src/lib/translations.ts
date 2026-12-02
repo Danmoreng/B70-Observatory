@@ -674,6 +674,18 @@ const en = {
   'agent.mode.continue': 'Send starts a new run on this task.',
   'agent.afterwards': 'Work afterwards',
   'agent.noCapacity': 'The runner is currently unavailable.',
+  'agent.actionsDisabled':
+    'Start and write actions are disabled while the runner is unavailable. Metadata below stays read-only.',
+  'agent.disabledNext':
+    'Next: check the server configuration and restart Observatory. Task metadata below remains readable.',
+  'agent.unreachableNext':
+    'Next: wait for the runner or press Reconnect. Task metadata below remains readable.',
+  'agent.loadFailed': 'Task metadata could not be loaded.',
+  'agent.loadFailedHint':
+    'Tasks may exist, but this dashboard cannot see them right now. Try reconnecting or reloading.',
+  'agent.reload': 'Reload',
+  'agent.offlineInput':
+    'Runner unavailable — steer, answer and continue are disabled. Task metadata remains readable below.',
   'agent.queueWaiting':
     'Waiting for an agent slot. This task starts automatically when a slot is free.',
   'agent.cancelQueued': 'Cancel waiting task',
@@ -1495,6 +1507,18 @@ const de: Record<TranslationKey, string> = {
   'agent.mode.continue': 'Senden startet einen neuen Lauf auf dieser Aufgabe.',
   'agent.afterwards': 'Danach erledigen',
   'agent.noCapacity': 'Der Runner ist gerade nicht erreichbar.',
+  'agent.actionsDisabled':
+    'Start- und Schreibaktionen sind deaktiviert, solange der Runner nicht verfügbar ist. Metadaten unten bleiben lesbar.',
+  'agent.disabledNext':
+    'Nächste Aktion: Server-Konfiguration prüfen und Observatory neu starten. Aufgaben-Metadaten unten bleiben lesbar.',
+  'agent.unreachableNext':
+    'Nächste Aktion: auf den Runner warten oder Neu verbinden klicken. Aufgaben-Metadaten unten bleiben lesbar.',
+  'agent.loadFailed': 'Aufgaben-Metadaten konnten nicht geladen werden.',
+  'agent.loadFailedHint':
+    'Es können Aufgaben existieren, aber dieses Dashboard sieht sie gerade nicht. Neu verbinden oder neu laden.',
+  'agent.reload': 'Neu laden',
+  'agent.offlineInput':
+    'Runner nicht verfügbar — Steuern, Antworten und Fortsetzen sind deaktiviert. Aufgaben-Metadaten bleiben unten lesbar.',
   'agent.queueWaiting':
     'Wartet auf einen Agentenplatz. Die Aufgabe startet automatisch, sobald ein Platz frei ist.',
   'agent.cancelQueued': 'Wartenden Task abbrechen',

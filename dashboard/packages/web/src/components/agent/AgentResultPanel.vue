@@ -4,14 +4,18 @@ import type { AgentRunResult } from '@observatory/contracts';
 import { t } from '../../lib/i18n.js';
 import AgentDiffView from './AgentDiffView.vue';
 
-const props = defineProps<{
-  result?: AgentRunResult;
-  taskId?: string;
-  accepting: boolean;
-  merging: boolean;
-  resolving: boolean;
-  canResolveConflict: boolean;
-}>();
+const props = withDefaults(
+  defineProps<{
+    result?: AgentRunResult;
+    taskId?: string;
+    accepting: boolean;
+    merging: boolean;
+    resolving: boolean;
+    canResolveConflict: boolean;
+    runnerAvailable?: boolean;
+  }>(),
+  { runnerAvailable: true }
+);
 const emit = defineEmits<{
   accept: [result: AgentRunResult];
   merge: [result: AgentRunResult];
@@ -47,7 +51,7 @@ const merged = computed(() => props.result !== undefined && props.result.mergedA
           v-if="canResolveConflict"
           class="quiet-button"
           type="button"
-          :disabled="resolving || accepting || merging"
+          :disabled="resolving || accepting || merging || !props.runnerAvailable"
           @click="emit('resolveConflict', result)"
         >
           {{ resolving ? t('agent.conflictResolutionStarting') : t('agent.resolveConflict') }}
@@ -56,7 +60,7 @@ const merged = computed(() => props.result !== undefined && props.result.mergedA
           v-if="!accepted"
           class="primary-button"
           type="button"
-          :disabled="accepting || resolving || merging"
+          :disabled="accepting || resolving || merging || !props.runnerAvailable"
           @click="emit('accept', result)"
         >
           {{ accepting ? t('agent.accepting') : t('agent.acceptResult') }}
@@ -73,7 +77,7 @@ const merged = computed(() => props.result !== undefined && props.result.mergedA
             v-if="!merged"
             class="primary-button"
             type="button"
-            :disabled="merging || accepting || resolving"
+            :disabled="merging || accepting || resolving || !props.runnerAvailable"
             @click="emit('merge', result)"
           >
             {{ merging ? t('agent.merging') : t('agent.mergeResult') }}

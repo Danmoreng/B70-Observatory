@@ -3666,3 +3666,43 @@ html[data-density='compact'] .settings-page {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Runner-unavailable notice and honest load-error state */
+.cockpit-disabled-next {
+  font-weight: 600;
+  color: var(--text);
+}
+.cockpit-disabled-note {
+  font-size: 12px;
+  border-top: 1px dashed var(--border);
+  padding-top: 10px;
+}
+.overview-disabled-reason {
+  align-self: center;
+  font-size: 12px;
+  color: var(--dim);
+  max-width: 480px;
+}
+.task-overview-actions {
+  align-items: center;
+  gap: 12px;
+}
+.task-load-error h3 {
+  margin: 0;
+  font-size: 14px;
+}
+.task-load-error p {
+  color: var(--dim);
+}
+.task-load-error-actions {
+  display: flex;
+  gap: 10px;
+}
+.dialog-disabled-note {
+  margin: 0 0 10px;
+  font-size: 12px;
+  color: var(--dim);
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+  padding: 8px 10px;
+}

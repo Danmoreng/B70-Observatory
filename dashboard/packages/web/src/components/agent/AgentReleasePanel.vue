@@ -9,14 +9,18 @@ import type {
 import { formatShortDateTime } from '../../lib/format.js';
 import { t } from '../../lib/i18n.js';
 
-const props = defineProps<{
-  result?: AgentRunResult;
-  releases: ReleaseJob[];
-  capable: boolean;
-  releasing: boolean;
-  deploying?: boolean;
-  deployment?: DeploymentState;
-}>();
+const props = withDefaults(
+  defineProps<{
+    result?: AgentRunResult;
+    releases: ReleaseJob[];
+    capable: boolean;
+    releasing: boolean;
+    deploying?: boolean;
+    deployment?: DeploymentState;
+    runnerAvailable?: boolean;
+  }>(),
+  { runnerAvailable: true }
+);
 
 defineEmits<{
   prepare: [result: AgentRunResult];
@@ -60,7 +64,7 @@ function statusLabel(status: ReleaseJobStatus): string {
         v-if="result && capable && merged"
         class="primary-button"
         type="button"
-        :disabled="releasing || pending"
+        :disabled="releasing || pending || !props.runnerAvailable"
         @click="$emit('prepare', result)"
       >
         {{ releasing || pending ? t('agent.releasePreparing') : t('agent.prepareRelease') }}
@@ -80,7 +84,7 @@ function statusLabel(status: ReleaseJobStatus): string {
         v-if="deployment.previous"
         class="quiet-button"
         type="button"
-        :disabled="deploying || deployment.status === 'activating'"
+        :disabled="deploying || deployment.status === 'activating' || !props.runnerAvailable"
         @click="$emit('rollback')"
       >
         {{ deploying ? t('agent.releaseActivating') : t('agent.rollbackRelease') }}
@@ -110,7 +114,7 @@ function statusLabel(status: ReleaseJobStatus): string {
         v-if="release.status === 'prepared'"
         class="primary-button"
         type="button"
-        :disabled="deploying"
+        :disabled="deploying || !props.runnerAvailable"
         @click="$emit('activate', release)"
       >
         {{ deploying ? t('agent.releaseActivating') : t('agent.activateRelease') }}

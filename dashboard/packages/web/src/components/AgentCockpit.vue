@@ -64,6 +64,7 @@ const {
   selectedTaskId,
   selectedTask,
   tasksLoading,
+  tasksLoadError,
 } = cockpit;
 const { appRoute, navigateTo } = useAppRoute();
 const showTaskDialog = ref(false);
@@ -188,6 +189,10 @@ const chipText = computed(() =>
         : chipState.value === 'connecting'
           ? t('agent.connecting')
           : t('agent.disconnected')
+);
+const runnerOffline = computed(() => snapshot.value?.enabled === false);
+const dataUnavailable = computed(
+  () => tasksLoadError.value && tasks.value.items.length === 0
 );
 const displayedSnapshot = computed(() => {
   if (selectedRunId.value !== undefined && historicalSnapshot.value !== undefined) {
@@ -337,9 +342,17 @@ const isHistoricalRun = computed(() => {
 // now. Archived tasks, missing capacity and historical runs never produce an
 // actionable input.
 const inputAvailability = computed<
-  'steer' | 'answer' | 'continue' | 'history' | 'archived' | 'queued' | 'noCapacity'
+  | 'steer'
+  | 'answer'
+  | 'continue'
+  | 'history'
+  | 'archived'
+  | 'queued'
+  | 'noCapacity'
+  | 'offline'
 >(() => {
   if (!engineMode.value.agentsAllowed) return 'noCapacity';
+  if (runnerOffline.value) return 'offline';
   const detail = selectedTask.value;
   if (detail === undefined) return 'noCapacity';
   if (isHistoricalRun.value) return 'history';
@@ -674,22 +687,25 @@ watch(selectedTask, (detail) => {
       </button>
     </div>
 
-    <section v-if="snapshot?.enabled === false" class="panel cockpit-disabled">
+    <section v-if="snapshot?.enabled === false" class="panel cockpit-disabled" role="status">
       <template v-if="snapshot.status === 'disabled'">
         <h3>{{ t('agent.disabled') }}</h3>
         <p>{{ t('agent.disabledText') }}</p>
+        <p class="cockpit-disabled-next">{{ t('agent.disabledNext') }}</p>
       </template>
       <template v-else-if="snapshot.status === 'unreachable'">
         <h3>{{ t('agent.unreachable') }}</h3>
         <p>{{ t('agent.unreachableText') }}</p>
+        <p class="cockpit-disabled-next">{{ t('agent.unreachableNext') }}</p>
       </template>
       <template v-else>
         <h3>{{ t('agent.disabled') }}</h3>
         <p>{{ snapshot.reason }}</p>
+        <p class="cockpit-disabled-next">{{ t('agent.disabledNext') }}</p>
       </template>
+      <p class="cockpit-disabled-note">{{ t('agent.actionsDisabled') }}</p>
     </section>
 
-    <template v-else>
       <div v-if="selectedTaskId === undefined" class="task-overview-layout">
         <div class="task-overview-actions">
           <button
@@ -700,8 +716,30 @@ watch(selectedTask, (detail) => {
           >
             {{ t('agent.newTask') }}
           </button>
+          <span
+            v-if="runnerOffline"
+            class="overview-disabled-reason"
+            role="status"
+          >{{ t('agent.actionsDisabled') }}</span>
         </div>
-        <AgentTaskList :items="tasks.items" :loading="tasksLoading" @select="cockpit.selectTask" />
+        <section v-if="dataUnavailable" class="panel task-load-error" role="status">
+          <h3>{{ t('agent.loadFailed') }}</h3>
+          <p>{{ t('agent.loadFailedHint') }}</p>
+          <div class="task-load-error-actions">
+            <button class="text-button" type="button" @click="cockpit.reconnect">
+              {{ t('agent.reconnect') }}
+            </button>
+            <button class="text-button" type="button" @click="cockpit.refreshTasks()">
+              {{ t('agent.reload') }}
+            </button>
+          </div>
+        </section>
+        <AgentTaskList
+          v-else
+          :items="tasks.items"
+          :loading="tasksLoading"
+          @select="cockpit.selectTask"
+        />
 
         <AppDialog
           v-if="showTaskDialog"
@@ -805,12 +843,16 @@ watch(selectedTask, (detail) => {
               :disabled="submitting || creatingProject"
               @busy="preparingImages = $event"
             />
+            <p v-if="runnerOffline" class="dialog-disabled-note" role="status">
+              {{ t('agent.actionsDisabled') }}
+            </p>
             <div class="agent-form-actions">
               <button
                 class="primary-button"
                 type="submit"
                 :disabled="
                   !engineMode.agentsAllowed ||
+                  runnerOffline ||
                   creatingProject ||
                   submitting ||
                   preparingImages ||
@@ -889,6 +931,7 @@ watch(selectedTask, (detail) => {
             :key="project.id"
             :project-id="project.id"
             :name="project.name"
+            :runner-available="!runnerOffline"
           />
         </div>
       </div>
@@ -1032,6 +1075,9 @@ watch(selectedTask, (detail) => {
               @pause="cockpit.pause"
             />
 
+            <p v-else-if="inputAvailability === 'offline'" class="task-note" role="status">
+              {{ t('agent.offlineInput') }}
+            </p>
             <div v-else-if="inputAvailability === 'history'" class="task-note" role="status">
               <p>{{ t('agent.historyNote') }}</p>
               <button
@@ -1084,6 +1130,7 @@ watch(selectedTask, (detail) => {
             :name="selectedAppProject.name"
             :run-id="selectedDurableRun?.id"
             :revision="selectedDurableRun?.resultRevision"
+            :runner-available="!runnerOffline"
             :can-start="
               selectedDurableRun?.status === 'completed' &&
               selectedDurableRun?.resultRevision !== undefined
@@ -1109,6 +1156,7 @@ watch(selectedTask, (detail) => {
               :merging="merging"
               :resolving="resolving"
               :can-resolve-conflict="conflictedRunId === selectedResult?.runId"
+              :runner-available="!runnerOffline"
               @accept="cockpit.acceptResult"
               @merge="cockpit.mergeResult"
               @resolve-conflict="resolveConflict"
@@ -1265,12 +1313,12 @@ watch(selectedTask, (detail) => {
             :releasing="releasing"
             :deploying="deploying"
             :deployment="selectedTask?.deployment"
+            :runner-available="!runnerOffline"
             @prepare="cockpit.startRelease"
             @activate="cockpit.activateRelease"
             @rollback="cockpit.rollbackRelease"
           />
         </section>
       </template>
-    </template>
   </section>
 </template>
