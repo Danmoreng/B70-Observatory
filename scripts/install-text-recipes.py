@@ -57,7 +57,7 @@ def main():
         model_id = 'Qwen4-35B-A3B'
         entry = copy.deepcopy(qwen)
         entry.update(id=model_id, name='Qwen4-35B-A3B · Intel INT4 / MTP2',
-                     contextWindow=237568, maxTokens=16384, input=['text','image'],
+                     contextWindow=196608, maxTokens=16384, input=['text','image'],
                      thinkingLevelMap={'off':'off','low':'low','medium':'high','high':'high','xhigh':'xhigh'})
         entry.pop('samplingParams', None)
         entry['compat'].pop('thinkingTokenBudgetField', None)

@@ -146,4 +146,4 @@ On a workstation with the local Qwen4 INT4 / FP8 PLE checkpoint, its compatible 
 python3 scripts/install-text-recipes.py --qwen4 /path/to/checkpoint
 ```
 
-Select **Qwen4-35B-A3B · INT4 / MTP2** in Settings. It serves one request at a time with a 237,568-token context, INT4 experts on the B70 and the FP8 PLE tables in system memory. The native vision processor scales each image to at most 1,048,576 pixels. Pi receives images from task attachments and tool results through the same gateway as the other profiles.
+Select **Qwen4-35B-A3B · INT4 / MTP2** in Settings. It serves one request at a time with a 196,608-token context, INT4 experts on the B70 and the FP8 PLE tables in system memory. The native vision processor scales each image to at most 1,048,576 pixels. Pi receives images from task attachments and tool results through the same gateway as the other profiles.

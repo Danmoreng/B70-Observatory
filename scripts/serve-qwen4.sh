@@ -21,8 +21,8 @@ exec timeout --foreground --signal=TERM --kill-after=30 "$seconds" \
     ln -s /recipe/processor_config.json /tmp/model/
     exec vllm "$@"' -- serve /tmp/model --served-model-name Qwen4-35B-A3B --host 0.0.0.0 --port 8000 \
   --dtype bfloat16 --tokenizer-mode hf \
-  --max-num-seqs 1 --max-model-len 237568 --max-num-batched-tokens 256 \
-  --kv-cache-memory-bytes 6174015488 --enable-prefix-caching \
+  --max-num-seqs 1 --max-model-len 196608 --max-num-batched-tokens 256 \
+  --kv-cache-memory-bytes 5167382528 --enable-prefix-caching \
   --limit-mm-per-prompt '{"image":1024,"video":0}' --skip-mm-profiling --mm-processor-cache-gb 0 \
   --mm-processor-kwargs '{"size":{"shortest_edge":65536,"longest_edge":1048576}}' \
   --reasoning-parser qwen4 --tool-call-parser qwen4 --enable-auto-tool-choice \
