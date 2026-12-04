@@ -7,6 +7,7 @@ const recipes: Record<TextRecipe, [string, string]> = {
 };
 
 export function recipeLabel(model?: string, details = false) {
+  if (!details && (!model || model === 'Qwen3.8-27B')) return 'Qwen 27B';
   const id = TextRecipeSchema.safeParse(model);
   if (!id.success) return model ?? 'Text';
   return details ? recipes[id.data].join(' · ') : recipes[id.data][0];
