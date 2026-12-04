@@ -25,6 +25,7 @@ exec timeout --foreground --signal=TERM --kill-after=30 "$seconds" \
   --kv-cache-memory-bytes 5167382528 --enable-prefix-caching \
   --limit-mm-per-prompt '{"image":1024,"video":0}' --skip-mm-profiling --mm-processor-cache-gb 0 \
   --mm-processor-kwargs '{"size":{"shortest_edge":65536,"longest_edge":1048576}}' \
+  --enable-prompt-tokens-details --enable-per-request-metrics \
   --reasoning-parser qwen4 --tool-call-parser qwen4 --enable-auto-tool-choice \
   --compilation-config '{"cudagraph_mode":"FULL_DECODE_ONLY","cudagraph_capture_sizes":[3],"max_cudagraph_capture_size":3}' \
   --speculative-config '{"method":"mtp","num_speculative_tokens":2}'
