@@ -5,10 +5,27 @@
  */
 export function normalizeReasoningEffort(body: Record<string, unknown>, raw: Buffer): Buffer {
   if (body.model === 'inkling2-mini-exl3-b70') return raw;
+  const qwen4 = body.model === 'Qwen4-35B-A3B';
+  const effortMap: Record<string, string> = qwen4
+    ? { medium: 'high', minimal: 'low', max: 'xhigh' }
+    : { high: 'xhigh' };
   let changed = false;
+  // The HTTP protocol calls disabled thinking "none". The Qwen4 template
+  // calls it "off"; passing "off" in the top-level HTTP field fails validation.
+  if (qwen4 && body.reasoning_effort === 'none' && Array.isArray(body.messages)) {
+    const kwargs = body.chat_template_kwargs ?? {};
+    if (typeof kwargs === 'object' && !Array.isArray(kwargs)) {
+      body.chat_template_kwargs = { ...kwargs, enable_thinking: false, reasoning_effort: 'off' };
+      delete body.reasoning_effort;
+      changed = true;
+    }
+  }
   const map = (object: Record<string, unknown>, key: string): void => {
-    if (object[key] === 'high') {
-      object[key] = 'xhigh';
+    const effort = object[key];
+    const mapped =
+      typeof effort === 'string' && Object.hasOwn(effortMap, effort) ? effortMap[effort] : effort;
+    if (mapped !== effort) {
+      object[key] = mapped;
       changed = true;
     }
   };

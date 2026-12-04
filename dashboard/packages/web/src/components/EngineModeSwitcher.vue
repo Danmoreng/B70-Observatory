@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { recipeLabel } from '../lib/text-recipes.js';
 import { computed, ref, watch } from 'vue';
 import type { EngineMode } from '@observatory/contracts';
 import {
@@ -42,11 +43,7 @@ async function apply() {
       @change="chooseModel"
     >
       <option v-for="model in engineMode.models" :key="model" :value="model">
-        {{
-          model === 'inkling2-mini-exl3-b70'
-            ? 'Inkling 2 Mini · EXL3 / DSpark'
-            : 'Qwen3.8-27B · EXL3 / MTP'
-        }}
+        {{ recipeLabel(model, true) }}
       </option>
     </select>
     <span v-if="busy" role="status">{{ t('mode.switching') }}</span>

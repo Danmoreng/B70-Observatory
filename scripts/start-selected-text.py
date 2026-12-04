@@ -8,6 +8,7 @@ import subprocess
 from zoneinfo import ZoneInfo
 
 UNITS = {
+    "Qwen4-35B-A3B": "b70-qwen4-vllm.service",
     "inkling2-mini-exl3-b70": "b70-inkling2-vllm.service",
     "Qwen3.8-27B": "b70-qwen38-vllm.service",
 }

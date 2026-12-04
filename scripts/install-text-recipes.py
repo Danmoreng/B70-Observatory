@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install the two qualified text recipes behind the Observatory's shared loopback endpoint."""
+"""Install a qualified text recipe behind the Observatory's shared loopback endpoint."""
 import argparse
 import copy
 import json
@@ -29,15 +29,11 @@ def unit_path(path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--inkling', type=Path, required=True, help='Built Intel B70 Inkling recipe checkout')
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument('--qwen4', type=Path, help='Local Qwen4-35B-A3B Intel INT4 / FP8 PLE checkpoint')
+    group.add_argument('--inkling', type=Path, help='Built Intel B70 Inkling recipe checkout')
     parser.add_argument('--config-dir', type=Path, default=Path.home()/'.config/b70-observatory')
     args = parser.parse_args()
-    recipe = args.inkling.resolve()
-    unit_path(recipe)
-    for file in ['scripts/serve-coding-agent.sh','models/exl3/config.json',
-                 '.work/build/inkling2-vllm-fused-bias.so','.work/build/inkling2-exl3-moe-mb32-64.so']:
-        if not (recipe/file).is_file():
-            raise SystemExit(f'Missing qualified Inkling artifact: {recipe/file}')
     envfile = args.config_dir/'runner.env'
     lines = envfile.read_text().splitlines()
     env = dict(line.split('=',1) for line in lines if '=' in line and not line.startswith('#'))
@@ -47,6 +43,48 @@ def main():
     models = json.loads(profile.read_text())
     entries = models['providers'][env.get('B70_RUNNER_PROVIDER','b70-vllm')]['models']
     qwen = next(m for m in entries if m['id'] == QWEN)
+    units = Path(os.environ.get('XDG_CONFIG_HOME',Path.home()/'.config'))/'systemd/user'
+    units.mkdir(exist_ok=True,parents=True)
+    if args.qwen4:
+        checkpoint = args.qwen4.resolve(strict=True)
+        index = json.loads((checkpoint/'model.safetensors.index.json').read_text())
+        for file in {'config.json', 'generation_config.json', 'tokenizer-compat/tokenizer.json',
+                     'tokenizer-compat/chat_template.jinja', *index['weight_map'].values()}:
+            if not (checkpoint/file).is_file():
+                raise SystemExit(f'Missing Qwen4 checkpoint artifact: {file}')
+        if env.get('B70_RUNNER_TEXT_RECIPES') != '1':
+            raise SystemExit('Install the two-model text selection first.')
+        model_id = 'Qwen4-35B-A3B'
+        entry = copy.deepcopy(qwen)
+        entry.update(id=model_id, name='Qwen4-35B-A3B · Intel INT4 / MTP2',
+                     contextWindow=237568, maxTokens=16384, input=['text','image'],
+                     thinkingLevelMap={'off':'off','low':'low','medium':'high','high':'high','xhigh':'xhigh'})
+        entry.pop('samplingParams', None)
+        entry['compat'].pop('thinkingTokenBudgetField', None)
+        entries[:] = [m for m in entries if m['id'] != model_id] + [entry]
+        write(units/'b70-qwen4-vllm.service', f"""[Unit]
+Description=Qwen4-35B-A3B Intel INT4 with vision on Arc Pro B70
+After=network.target b70-inkling2-vllm.service b70-qwen38-vllm.service diffusion-desk-comfyui.service
+Conflicts=b70-inkling2-vllm.service b70-qwen38-vllm.service diffusion-desk-comfyui.service
+
+[Service]
+Type=exec
+ExecStartPre={unit_path(ROOT/'text-engine/scripts/set-power-limit.py')}
+ExecStart=/usr/bin/bash {unit_path(ROOT/'scripts/serve-qwen4.sh')} {unit_path(checkpoint)}
+ExecStop=-/usr/bin/docker stop -t 15 b70-qwen4-vllm
+TimeoutStopSec=45
+""")
+        write(profile,json.dumps(models,indent=2,ensure_ascii=False)+'\n')
+        write(envfile,'\n'.join([line for line in lines if not line.startswith('B70_RUNNER_QWEN4=')]
+                                 + ['B70_RUNNER_QWEN4=1'])+'\n')
+        subprocess.run(['systemctl','--user','daemon-reload'],check=True)
+        return
+    recipe = args.inkling.resolve()
+    unit_path(recipe)
+    for file in ['scripts/serve-coding-agent.sh','models/exl3/config.json',
+                 '.work/build/inkling2-vllm-fused-bias.so','.work/build/inkling2-exl3-moe-mb32-64.so']:
+        if not (recipe/file).is_file():
+            raise SystemExit(f'Missing qualified Inkling artifact: {recipe/file}')
     if not any(m['id']==INKLING for m in entries):
         entry = copy.deepcopy(qwen)
         entry.update(id=INKLING,name='Inkling 2 Mini · EXL3 / DSpark',contextWindow=262144)
@@ -54,8 +92,6 @@ def main():
         entry['compat'].pop('chatTemplateKwargs',None)
         entries.append(entry)
     state = Path(env['B70_RUNNER_STATE_ROOT']).parent/'engine-mode.json'
-    units = Path(os.environ.get('XDG_CONFIG_HOME',Path.home()/'.config'))/'systemd/user'
-    units.mkdir(exist_ok=True,parents=True)
     write(units/'b70-inkling2-vllm.service',f"""[Unit]
 Description=Inkling 2 Mini EXL3 on Intel Arc Pro B70 (adaptive DSpark)
 After=network.target b70-qwen38-vllm.service diffusion-desk-comfyui.service

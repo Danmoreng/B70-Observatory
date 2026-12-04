@@ -26,6 +26,7 @@ import {
   resolveRequestId,
 } from './headers.js';
 import { extractUsage, SseMeter, type UpstreamUsage } from './sse.js';
+import { qwen4PiBudget } from './qwen4-pi-budget.js';
 import { normalizeReasoningEffort } from './reasoning.js';
 import { registerTokenize } from './tokenize.js';
 import { createInferenceTransport } from './inference-transport.js';
@@ -302,6 +303,16 @@ export function registerGateway(app: FastifyInstance, options: GatewayOptions): 
             ctx.releaseGpu = await options.gpu?.acquireText(
               AbortSignal.any([ctx.controller.signal, AbortSignal.timeout(45 * 60_000)])
             );
+            if (
+              route.url === CHAT_COMPLETIONS_ENDPOINT &&
+              body.model === 'Qwen4-35B-A3B' &&
+              body.max_tokens === 1 &&
+              raw.length >= 100_000 &&
+              requestOrigin(request.headers) === 'pi'
+            ) {
+              const budget = await qwen4PiBudget(body, config.upstreamUrl, ctx.controller.signal);
+              if (budget) ctx.raw = Buffer.from(JSON.stringify({ ...body, max_tokens: budget }));
+            }
             ctx.reply.raw.setHeader(
               'x-observatory-engine-wait-ms',
               (options.gpu ? Math.max(0, performance.now() - waitStarted) : 0).toFixed(3)

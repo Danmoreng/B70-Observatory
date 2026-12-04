@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { recipeLabel } from '../lib/text-recipes.js';
 import { engineMode } from '../composables/useEngineMode.js';
 import { studioLabel } from '../studio/copy.js';
 import { computed, onMounted, onUnmounted, ref } from 'vue';
@@ -52,8 +53,7 @@ const seconds = (value: number | undefined) =>
     <div class="engine-status-strip" :aria-label="t('imageMetrics.title')" role="status">
       <template v-if="metrics">
         <span :class="{ ready: metrics.textReady }"
-          ><i aria-hidden="true"></i
-          >{{ engineMode.model === 'inkling2-mini-exl3-b70' ? 'Inkling 2 Mini' : 'Qwen 27B' }} ·
+          ><i aria-hidden="true"></i>{{ recipeLabel(engineMode.model) }} ·
           {{
             metrics.textReady
               ? t('imageMetrics.ready')

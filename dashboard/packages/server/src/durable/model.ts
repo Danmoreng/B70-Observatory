@@ -63,7 +63,10 @@ export async function createLocalModels(
     contextWindow: source.contextWindow,
     maxTokens: source.maxTokens,
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    thinkingLevelMap: { off: 'none', low: 'low', medium: 'medium', high: 'high' },
+    thinkingLevelMap:
+      config.model === 'Qwen4-35B-A3B'
+        ? { off: 'off', low: 'low', medium: 'high', high: 'high', xhigh: 'xhigh' }
+        : { off: 'none', low: 'low', medium: 'medium', high: 'high' },
     compat: {
       supportsDeveloperRole: false,
       supportsStore: false,
@@ -74,7 +77,16 @@ export async function createLocalModels(
             thinkingFormat: 'openai' as const,
             thinkingTokenBudgetField: 'thinking_token_budget' as const,
           }
-        : { thinkingFormat: 'qwen-chat-template' as const }),
+        : config.model === 'Qwen4-35B-A3B'
+          ? {
+              thinkingFormat: 'chat-template' as const,
+              chatTemplateKwargs: {
+                enable_thinking: { $var: 'thinking.enabled' as const },
+                reasoning_effort: { $var: 'thinking.effort' as const },
+                preserve_thinking: true,
+              },
+            }
+          : { thinkingFormat: 'qwen-chat-template' as const }),
     },
   };
   const models = createModels({ identity: { attribution: null } });

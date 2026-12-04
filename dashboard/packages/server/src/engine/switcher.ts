@@ -13,6 +13,7 @@ const MemorySnapshot = z.object({
 
 const exec = promisify(execFile);
 export const textUnits: Record<TextRecipe, string> = {
+  'Qwen4-35B-A3B': 'b70-qwen4-vllm.service',
   'Qwen3.8-27B': 'b70-qwen38-vllm.service',
   'inkling2-mini-exl3-b70': 'b70-inkling2-vllm.service',
 };

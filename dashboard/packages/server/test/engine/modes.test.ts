@@ -100,6 +100,9 @@ it('keeps the last verified recipe across a runner restart during a model switch
   try {
     writeFileSync(file, '{"mode":"hybrid"}');
     const open = () => new RunnerEngineMode(file, true, 'inkling2-mini-exl3-b70');
+    expect(open().status().models).not.toContain('Qwen4-35B-A3B');
+    const installed = new RunnerEngineMode(file, true, 'inkling2-mini-exl3-b70', true);
+    expect(installed.status().models).toContain('Qwen4-35B-A3B');
     open().beginSwitch('Qwen3.8-27B', true);
     const interrupted = open();
     expect(interrupted.status()).toMatchObject({ mode: 'hybrid', model: 'inkling2-mini-exl3-b70' });

@@ -24,7 +24,8 @@ export class RunnerEngineMode {
   constructor(
     private readonly file: string,
     private readonly imageEnabled: boolean,
-    defaultRecipe?: TextRecipe
+    defaultRecipe?: TextRecipe,
+    private readonly qwen4Enabled = false
   ) {
     this.model = defaultRecipe;
     try {
@@ -45,7 +46,13 @@ export class RunnerEngineMode {
   }
   status() {
     return this.model
-      ? { ...policy(this.mode), model: this.model, models: TextRecipeSchema.options }
+      ? {
+          ...policy(this.mode),
+          model: this.model,
+          models: TextRecipeSchema.options.filter(
+            (id) => id !== 'Qwen4-35B-A3B' || this.qwen4Enabled
+          ),
+        }
       : policy(this.mode);
   }
   set(mode: EngineMode, occupied: boolean) {

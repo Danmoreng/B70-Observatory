@@ -1,3 +1,4 @@
+import { TextRecipeSchema } from '@observatory/contracts';
 import { randomBytes } from 'node:crypto';
 import { EngineModes } from './engine/mode-controller.js';
 import { createStudio } from './engine/studio.js';
@@ -40,10 +41,10 @@ export async function main(): Promise<void> {
   const requests = new RequestRepository(db);
   const serviceEvents = new ServiceEventRepository(db);
   const sessions = new AuthSessionRepository(db);
-  const selectedUnit = (): string =>
-    engineModes?.status().model === 'inkling2-mini-exl3-b70'
-      ? textUnits['inkling2-mini-exl3-b70']
-      : textUnits['Qwen3.8-27B'];
+  const selectedUnit = (): string => {
+    const selected = TextRecipeSchema.safeParse(engineModes?.status().model);
+    return textUnits[selected.success ? selected.data : 'Qwen3.8-27B'];
+  };
   const engines = config.imageJobsRoot
     ? createGpuSwitch(config.upstreamUrl, config.comfyUrl, {}, selectedUnit)
     : undefined;

@@ -1,6 +1,6 @@
 # B70 Observatory
 
-A local coding-agent workstation for the Intel Arc Pro B70. One GPU serves Inkling 2 Mini EXL3 or Qwen3.8-27B through vLLM. In Studio it runs the MiniMax H3 image workflow through ComfyUI. The Observatory Studio embeds Diffusion Desk, schedules the engine switch and returns images to the originating agent session.
+A local coding-agent workstation for the Intel Arc Pro B70. One GPU serves Inkling 2 Mini EXL3, Qwen3.8-27B EXL3 or Qwen4-35B-A3B Intel INT4 through vLLM. In Studio it runs the MiniMax H3 image workflow through ComfyUI. The Observatory Studio embeds Diffusion Desk, schedules the engine switch and returns images to the originating agent session.
 
 | Directory | What runs there |
 | --- | --- |
@@ -14,9 +14,9 @@ A local coding-agent workstation for the Intel Arc Pro B70. One GPU serves Inkli
 
 The runner creates isolated worktrees and starts Pi through the gateway. Its desktop tools launch a private graphical session, inspect screenshots and drive applications in that session. The browser and desktop runtimes are read-only mounts. Keep the project checkout in a dedicated projects directory because the installer uses its parent as the allowed projects root.
 
-The Qwen text engine uses a 12 GiB host cache. Up to 8 GiB can survive an engine switch in a separate, swap-disabled RAM service. At image startup it drops the least recently used blocks until 25 GiB is available or the cache is empty. During image generation, a dip below 10 GiB releases older blocks toward 11 GiB of headroom in batches of about 256 MiB per pressure check. Below 7 GiB all remaining pages become kernel-reclaimable, and below 5 GiB the service clears the cache. Returning to text verifies surviving blocks before reuse.
+The Qwen3.8 text engine uses a 12 GiB host cache. Up to 8 GiB can survive an engine switch in a separate, swap-disabled RAM service. At image startup it drops the least recently used blocks until 25 GiB is available or the cache is empty. During image generation, a dip below 10 GiB releases older blocks toward 11 GiB of headroom in batches of about 256 MiB per pressure check. Below 7 GiB all remaining pages become kernel-reclaimable, and below 5 GiB the service clears the cache. Returning to text verifies surviving blocks before reuse.
 
-Pi Durable keeps images in their original conversation turns and compacts the conversation when the model context fills. The Qwen engine retains a recurrent-state checkpoint every 7,168 tokens so a later observation can reuse the preceding text.
+Pi Durable keeps images in their original conversation turns and compacts the conversation when the model context fills. The Qwen3.8 engine retains a recurrent-state checkpoint every 7,168 tokens so a later observation can reuse the preceding text.
 
 Observatory's Pi and web clients use an explicit output limit as a budget for the answer or tool call. For example, `max_tokens=2000` with medium reasoning reserves up to 10,192 completion tokens, including up to 8,192 for thinking. After the closing thinking marker, the scheduler allows at most 2,000 more tokens. The engine applies its 16,384-token output ceiling to the visible allowance. It shortens the thinking budget when the tokenized prompt leaves less room in the model context. Other clients can select this mode with the `x-b70-output-budget: visible` header. Use `x-b70-output-budget: total` at the gateway for the standard combined limit. A request without an explicit limit keeps the 16,384-token default.
 
@@ -137,4 +137,13 @@ On a workstation with the [qualified Inkling recipe](https://github.com/Danmoren
 python3 scripts/install-text-recipes.py --inkling /path/to/inkling2-mini-b70
 ```
 
-Activate the updated dashboard and runner using the release instructions above. On first installation choose **Settings → Text model → Inkling 2 Mini** and start the selected service if it is off. Inkling is the initial default. Later selections persist across service restarts and login. Autostart in Engine Controls applies to the currently selected recipe at the next login. The two text units share the existing loopback vLLM endpoint on port 8081. The Inkling profile enables vision, the optimized prefill kernels, FP8 KV, a 262,144-token context and adaptive DSpark with up to seven proposals at 180 W. The Inkling worker serves up to two requests simultaneously and queues additional arrivals. Pi uses the matching model ID and continues to report runs through the dashboard. In Hybrid mode the scheduler restores the selected text recipe after image work.
+Activate the updated dashboard and runner using the release instructions above. On first installation choose **Settings → Text model → Inkling 2 Mini** and start the selected service if it is off. Inkling is the initial default. Later selections persist across service restarts and login. Autostart in Engine Controls applies to the currently selected recipe at the next login. The text units share the existing loopback vLLM endpoint on port 8081. The Inkling profile enables vision, the optimized prefill kernels, FP8 KV, a 262,144-token context and adaptive DSpark with up to seven proposals at 180 W. The Inkling worker serves up to two requests simultaneously and queues additional arrivals. Pi uses the matching model ID and continues to report runs through the dashboard. In Hybrid mode the scheduler restores the selected text recipe after image work.
+
+
+On a workstation with the local Qwen4 INT4 / FP8 PLE checkpoint, its compatible tokenizer and the pinned B70 vLLM image, add the third profile before activating the dashboard release:
+
+```bash
+python3 scripts/install-text-recipes.py --qwen4 /path/to/checkpoint
+```
+
+Select **Qwen4-35B-A3B · INT4 / MTP2** in Settings. It serves one request at a time with a 237,568-token context, INT4 experts on the B70 and the FP8 PLE tables in system memory. The native vision processor scales each image to at most 1,048,576 pixels. Pi receives images from task attachments and tool results through the same gateway as the other profiles.

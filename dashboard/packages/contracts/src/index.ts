@@ -1803,7 +1803,7 @@ export * from './memory.js';
 
 export const EngineModeSchema = z.enum(['text', 'hybrid', 'studio']);
 export type EngineMode = z.infer<typeof EngineModeSchema>;
-export const TextRecipeSchema = z.enum(['Qwen3.8-27B', 'inkling2-mini-exl3-b70']);
+export const TextRecipeSchema = z.enum(['Qwen3.8-27B', 'inkling2-mini-exl3-b70', 'Qwen4-35B-A3B']);
 export type TextRecipe = z.infer<typeof TextRecipeSchema>;
 export const EngineModeStateSchema = z.object({
   mode: EngineModeSchema,

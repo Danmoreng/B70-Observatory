@@ -405,7 +405,8 @@ export class IsolatedAgentService implements AgentController {
     this.enginePolicy = new RunnerEngineMode(
       join(dirname(config.stateRoot), 'engine-mode.json'),
       config.imageGenerationEnabled === true,
-      config.textRecipesEnabled ? TextRecipeSchema.parse(config.model) : undefined
+      config.textRecipesEnabled ? TextRecipeSchema.parse(config.model) : undefined,
+      config.qwen4Enabled
     );
     if (this.enginePolicy.model) config.model = this.enginePolicy.model;
     this.countInputTokens = createInputTokenCounter(config);
@@ -468,6 +469,8 @@ export class IsolatedAgentService implements AgentController {
         const previous = this.enginePolicy.model;
         if (!previous) throw new Error('Text recipes are not configured.');
         if (this.enginePolicy.pending) throw new Error('Previous model switch requires recovery.');
+        if (!this.enginePolicy.status().models?.includes(model))
+          throw new Error('Text recipe is not installed.');
         if (model === previous) return this.enginePolicy.status();
         if (
           !this.enginePolicy.status().agentsAllowed ||

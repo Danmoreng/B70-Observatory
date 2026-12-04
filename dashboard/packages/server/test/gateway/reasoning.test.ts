@@ -31,6 +31,15 @@ describe('Qwen effort normalization', () => {
       chat_template_kwargs: { reasoning_effort: 'xhigh', preserve_thinking: true },
     });
   });
+  it('uses the Qwen4 effort vocabulary without passing off in the HTTP enum', () => {
+    const body = { model: 'Qwen4-35B-A3B', messages: [], reasoning_effort: 'none' };
+    const normalized = normalizeReasoningEffort(body, Buffer.from(JSON.stringify(body)));
+    expect(JSON.parse(normalized.toString())).toEqual({
+      model: body.model,
+      messages: [],
+      chat_template_kwargs: { enable_thinking: false, reasoning_effort: 'off' },
+    });
+  });
   it('leaves malformed containers to upstream validation', () => {
     const raw = Buffer.from('{"reasoning":null,"output_config":[],"chat_template_kwargs":"high"}');
     expect(normalizeReasoningEffort(JSON.parse(raw.toString()), raw)).toBe(raw);
