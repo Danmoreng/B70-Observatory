@@ -16,7 +16,7 @@ import {
   type SseEventType,
 } from '@observatory/contracts';
 import type { ServerConfig } from './config.js';
-import { databaseHealthCheck } from './db/database.js';
+import { databaseHealthCheck, databaseIntegrityCheck } from './db/database.js';
 import { buildHealthPayload, type HealthInputs } from './health.js';
 import { registerGateway, type GatewayOptions } from './gateway/routes.js';
 import { registerAuth, type AuthOptions } from './auth/routes.js';
@@ -239,6 +239,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
     app.get('/', async (_request, reply) => reply.sendFile('index.html', { maxAge: 0 }));
   }
 
+  const integrity = options.database && databaseIntegrityCheck(options.database);
   const healthSnapshot = (): HealthPayload => {
     const checks: HealthCheck[] = [{ name: 'server', status: 'ok' }];
     if (options.gateway !== undefined) {
@@ -248,7 +249,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
       checks.push({ name: 'gateway', status: 'ok' });
     }
     if (options.database !== undefined) {
-      checks.push(databaseHealthCheck(options.database));
+      checks.push(integrity?.status === 'error' ? integrity : databaseHealthCheck(options.database));
     }
     if (options.telemetry !== undefined) {
       checks.push(options.telemetry.collector.healthCheck());

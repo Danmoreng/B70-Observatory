@@ -1,5 +1,5 @@
 import { get as httpGet } from 'node:http';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { closeDatabase } from '../src/db/database.js';
 import { newTempDb } from './helpers.js';
 import { parseApiError, parseHealthPayload, type HealthPayload } from '@observatory/contracts';
@@ -127,15 +127,19 @@ describe('buildApp (in-process integration)', () => {
 });
 
 describe('buildApp with a database (M2)', () => {
-  it('adds a passing database health check', async () => {
+  it('checks integrity once and uses a bounded read for live health', async () => {
     const temp = newTempDb();
+    const prepare = vi.spyOn(temp.db, 'prepare');
     const app = buildApp({ ...baseOptions(), database: temp.db });
+    expect(prepare.mock.calls.filter(([sql]) => sql.includes('quick_check'))).toHaveLength(1);
+    prepare.mockClear();
 
     const response = await app.inject({ method: 'GET', url: '/api/health' });
     expect(response.statusCode).toBe(200);
 
     const body = parseHealthPayload(response.json());
     expect(body.status).toBe('ok');
+    expect(prepare.mock.calls.flat()).toEqual(['SELECT id FROM metric_samples ORDER BY id DESC LIMIT 1']);
     expect(body.checks.some((check) => check.name === 'database' && check.status === 'ok')).toBe(
       true
     );

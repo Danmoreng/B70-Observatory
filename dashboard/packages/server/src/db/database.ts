@@ -101,27 +101,34 @@ export function closeDatabase(db: DatabaseSync): void {
   }
 }
 
-/**
- * Health probe used by `GET /api/health` (check name: `database`).
- * `PRAGMA quick_check` validates SQLite integrity without a full backup
- * and is cheap at the dashboard's 5 s polling interval.
- */
-export function databaseHealthCheck(db: DatabaseSync): HealthCheck {
+/** Called once when the server opens the database, before serving traffic. */
+export function databaseIntegrityCheck(db: DatabaseSync): HealthCheck {
   try {
-    const rows = db.prepare('PRAGMA quick_check;').all() as Array<{ quick_check?: string }>;
-    const bad = rows.find((row) => row.quick_check !== 'ok');
-    if (bad !== undefined) {
+    const row = db.prepare('PRAGMA quick_check(1)').get();
+    if (row?.quick_check !== 'ok') {
       return {
         name: 'database',
         status: 'error',
-        message: `integrity check reported: ${String(bad.quick_check).slice(0, 200)}`,
+        message: `integrity check reported: ${String(row?.quick_check).slice(0, 200)}`,
       };
     }
     return { name: 'database', status: 'ok' };
   } catch (error) {
-    // Message is truncated and never includes file paths beyond the SQLite
-    // result class, keeping it display-safe.
-    const message = (error as Error).message.slice(0, 200);
-    return { name: 'database', status: 'error', message: `database unavailable: ${message}` };
+    return databaseUnavailable(error);
   }
+}
+
+/** The five-second health poll reads at most one row from the telemetry table. */
+export function databaseHealthCheck(db: DatabaseSync): HealthCheck {
+  try {
+    db.prepare('SELECT id FROM metric_samples ORDER BY id DESC LIMIT 1').get();
+    return { name: 'database', status: 'ok' };
+  } catch (error) {
+    return databaseUnavailable(error);
+  }
+}
+
+function databaseUnavailable(error: unknown): HealthCheck {
+  const message = (error as Error).message.slice(0, 200);
+  return { name: 'database', status: 'error', message: `database unavailable: ${message}` };
 }
