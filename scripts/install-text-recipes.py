@@ -89,7 +89,7 @@ def main():
                     raise SystemExit(f'Missing xe-serve vision artifact: {file}')
             vision_args = ' ' + ' '.join(map(unit_path, (encoder, vision_checkpoint, transformers)))
             vision_service = ('RuntimeDirectory=b70-qwen4-xe-vision\nRuntimeDirectoryMode=0700\n'
-                              'ExecStopPost=-/usr/bin/docker stop -t 8 b70-qwen4-xe-vision\n')
+                              f"ExecStopPost=/usr/bin/bash {unit_path(ROOT/'scripts/serve-qwen4-xe.sh')} --stop-vision\n")
         source = next((entry for entry in entries if entry['id'] == 'Qwen4-35B-A3B'), None)
         if env.get('B70_RUNNER_TEXT_RECIPES') != '1' or source is None:
             raise SystemExit('Install the existing Qwen4 vLLM recipe before adding xe-serve.')

@@ -1,5 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
+container=b70-qwen4-xe-vision
+if [[ ${1:-} == --stop-vision ]]; then
+  if docker container inspect "$container" >/dev/null 2>&1; then
+    exec docker stop --time 8 "$container"
+  fi
+  exit 0
+fi
+
 binary=${1:?Supply the xe-serve binary}
 checkpoint=${2:?Supply the XeBit4 checkpoint}
 kernels=${3:?Supply the Xe2 kernel directory}
@@ -20,7 +28,6 @@ encoder_weights=${6:?Supply the original Qwen4 vision checkpoint}
 transformers=${7:?Supply the pinned Transformers source directory}
 runtime=${RUNTIME_DIRECTORY:?Start the vision recipe through its systemd unit}
 repo=$(cd -- "$(dirname -- "$0")/.." && pwd)
-container=b70-qwen4-xe-vision
 export XE_QWEN4_VISION_SOCKET="$runtime/encoder.sock"
 rm -f -- "$XE_QWEN4_VISION_SOCKET"
 encoder_pid=
@@ -38,8 +45,7 @@ cleanup() {
   rm -f -- "$XE_QWEN4_VISION_SOCKET"
 }
 trap cleanup EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
+trap 'exit 0' INT TERM
 
 timeout --foreground --signal=TERM --kill-after=15 "$seconds" \
   docker run --rm --init --pull=never --network none --name "$container" \
