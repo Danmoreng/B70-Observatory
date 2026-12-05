@@ -199,9 +199,7 @@ const chipText = computed(() =>
           : t('agent.disconnected')
 );
 const runnerOffline = computed(() => snapshot.value?.enabled === false);
-const dataUnavailable = computed(
-  () => tasksLoadError.value && tasks.value.items.length === 0
-);
+const dataUnavailable = computed(() => tasksLoadError.value && tasks.value.items.length === 0);
 const displayedSnapshot = computed(() => {
   if (selectedRunId.value !== undefined && historicalSnapshot.value !== undefined) {
     return historicalSnapshot.value;
@@ -350,14 +348,7 @@ const isHistoricalRun = computed(() => {
 // now. Archived tasks, missing capacity and historical runs never produce an
 // actionable input.
 const inputAvailability = computed<
-  | 'steer'
-  | 'answer'
-  | 'continue'
-  | 'history'
-  | 'archived'
-  | 'queued'
-  | 'noCapacity'
-  | 'offline'
+  'steer' | 'answer' | 'continue' | 'history' | 'archived' | 'queued' | 'noCapacity' | 'offline'
 >(() => {
   if (!engineMode.value.agentsAllowed) return 'noCapacity';
   if (runnerOffline.value) return 'offline';
@@ -716,633 +707,623 @@ watch(selectedTask, (detail) => {
       <p class="cockpit-disabled-note">{{ t('agent.actionsDisabled') }}</p>
     </section>
 
-      <div v-if="selectedTaskId === undefined" class="task-overview-layout">
-        <div class="task-overview-actions">
-          <button
-            class="primary-button"
-            type="button"
-            :disabled="!engineMode.agentsAllowed || snapshot?.enabled !== true"
-            @click="openTaskDialog()"
-          >
-            {{ t('agent.newTask') }}
-          </button>
-          <span
-            v-if="runnerOffline"
-            class="overview-disabled-reason"
-            role="status"
-          >{{ t('agent.actionsDisabled') }}</span>
-        </div>
-        <section v-if="dataUnavailable" class="panel task-load-error" role="status">
-          <h3>{{ t('agent.loadFailed') }}</h3>
-          <p>{{ t('agent.loadFailedHint') }}</p>
-          <div class="task-load-error-actions">
-            <button class="text-button" type="button" @click="cockpit.reconnect">
-              {{ t('agent.reconnect') }}
-            </button>
-            <button class="text-button" type="button" @click="cockpit.refreshTasks()">
-              {{ t('agent.reload') }}
-            </button>
-          </div>
-        </section>
-        <AgentTaskList
-          v-else
-          :items="tasks.items"
-          :loading="tasksLoading"
-          @select="cockpit.selectTask"
-        />
-
-        <AppDialog
-          v-if="showTaskDialog"
-          :title="t('agent.newTask')"
-          @close="showTaskDialog = false"
+    <div v-if="selectedTaskId === undefined" class="task-overview-layout">
+      <div class="task-overview-actions">
+        <button
+          class="primary-button"
+          type="button"
+          :disabled="!engineMode.agentsAllowed || snapshot?.enabled !== true"
+          @click="openTaskDialog()"
         >
-          <form class="agent-form" @submit.prevent="startRun">
-            <label for="agent-project-mode">{{ t('agent.projectSource') }}</label>
-            <select
-              id="agent-project-mode"
-              v-model="projectMode"
-              :disabled="creatingProject || submitting"
-            >
-              <option value="existing">{{ t('agent.existingProject') }}</option>
-              <option value="app">{{ t('agent.newAppProject') }}</option>
-              <option value="github">{{ t('agent.cloneGithub') }}</option>
-            </select>
-            <template v-if="projectMode !== 'existing'">
-              <label for="new-project-name">{{ t('agent.projectName') }}</label>
-              <input
-                id="new-project-name"
-                v-model="newProjectName"
-                required
-                maxlength="160"
-                :disabled="creatingProject || submitting"
-              />
-              <template v-if="projectMode === 'github'">
-                <label for="github-url">{{ t('agent.githubUrl') }}</label>
-                <input
-                  id="github-url"
-                  v-model="githubUrl"
-                  type="url"
-                  required
-                  maxlength="512"
-                  placeholder="https://github.com/owner/repository"
-                  :disabled="creatingProject || submitting"
-                />
-                <p>{{ t('agent.githubHint') }}</p>
-              </template>
-              <p v-else>{{ t('agent.newAppHint') }}</p>
-            </template>
-            <template v-else>
-              <label for="agent-project">{{ t('agent.project') }}</label>
-              <select
-                id="agent-project"
-                v-model="projectId"
-                required
-                :disabled="creatingProject || submitting || (projectsLoading && !selectedProject)"
-              >
-                <option v-if="!selectedProject" disabled :value="projectId">
-                  {{
-                    requestedProject?.id === projectId
-                      ? requestedProject.name
-                      : t('agent.selectProject')
-                  }}
-                </option>
-                <option v-for="project in activeProjects" :key="project.id" :value="project.id">
-                  {{ project.name }}
-                </option>
-              </select>
-              <p v-if="!selectedProject && projectsLoading" role="status">
-                {{ t('projects.loading') }}
-              </p>
-              <p v-else-if="!selectedProject && projectId" role="status">
-                {{ t('agent.projectUnavailable') }}
-              </p>
-              <button
-                class="text-button project-add-toggle"
-                type="button"
-                @click="showProjectForm = !showProjectForm"
-              >
-                {{ showProjectForm ? t('agent.closeProjectForm') : t('agent.addLocalProject') }}
-              </button>
-            </template>
-            <label for="agent-name"
-              >{{ t('agent.name') }} <span>({{ t('agent.optional') }})</span></label
-            >
-            <input
-              id="agent-name"
-              v-model="name"
-              maxlength="160"
-              :placeholder="t('agent.namePlaceholder')"
-            />
-            <label for="agent-duration">{{ t('agent.duration') }}</label>
-            <select
-              id="agent-duration"
-              v-model="durationMinutes"
-              :disabled="submitting || creatingProject"
-            >
-              <option
-                v-for="minutes in AGENT_RUN_DURATIONS_MINUTES"
-                :key="minutes"
-                :value="minutes"
-              >
-                {{ t(`agent.duration.${minutes}`) }}
-              </option>
-            </select>
-            <label for="agent-task">{{ t('agent.task') }}</label>
-            <textarea
-              id="agent-task"
-              v-model="task"
-              maxlength="65536"
-              rows="9"
-              required
-              :autofocus="requestedProject !== undefined"
-              :placeholder="t('agent.taskPlaceholder')"
-            ></textarea>
-            <AgentDictation
-              :disabled="submitting || creatingProject"
-              @busy="dictating = $event"
-              @transcript="task = [task.trimEnd(), $event].filter(Boolean).join(' ')"
-            />
-            <AgentImagePicker
-              v-model="taskImages"
-              :disabled="submitting || creatingProject"
-              @busy="preparingImages = $event"
-            />
-            <p v-if="runnerOffline" class="dialog-disabled-note" role="status">
-              {{ t('agent.actionsDisabled') }}
-            </p>
-            <div class="agent-form-actions">
-              <button
-                class="primary-button"
-                type="submit"
-                :disabled="
-                  !engineMode.agentsAllowed ||
-                  runnerOffline ||
-                  creatingProject ||
-                  submitting ||
-                  preparingImages ||
-                  dictating ||
-                  task.trim() === '' ||
-                  (projectMode === 'existing' ? !selectedProject : newProjectName.trim() === '')
-                "
-              >
-                {{
-                  creatingProject
-                    ? t('agent.creatingProject')
-                    : submitting
-                      ? t('agent.starting')
-                      : t('agent.start')
-                }}
-              </button>
-            </div>
-          </form>
-
-          <form
-            v-if="showProjectForm"
-            class="panel agent-form project-form"
-            @submit.prevent="addProject"
-          >
-            <h3>{{ t('agent.registerProject') }}</h3>
-            <label for="project-name">{{ t('agent.projectName') }}</label>
-            <input id="project-name" v-model="projectName" required maxlength="160" />
-            <label for="project-path">{{ t('agent.localGitPath') }}</label>
-            <input
-              id="project-path"
-              v-model="projectPath"
-              required
-              maxlength="1024"
-              placeholder="/path/to/projects/..."
-            />
-            <label for="project-branch">{{ t('agent.targetBranch') }}</label>
-            <input id="project-branch" v-model="projectBranch" required maxlength="256" />
-            <label for="project-workdir">{{ t('agent.workdir') }}</label>
-            <input id="project-workdir" v-model="projectWorkdir" required maxlength="512" />
-            <label for="project-edit-paths"
-              >{{ t('agent.allowedPaths') }} <span>({{ t('agent.commaSeparated') }})</span></label
-            >
-            <input
-              id="project-edit-paths"
-              v-model="projectEditPaths"
-              required
-              maxlength="2048"
-              placeholder="src, tests"
-            />
-            <label for="project-dependency"
-              >{{ t('agent.dependencies') }} <span>({{ t('agent.optionalRelative') }})</span></label
-            >
-            <input
-              id="project-dependency"
-              v-model="projectDependency"
-              maxlength="512"
-              placeholder="node_modules"
-            />
-            <label for="project-check"
-              >{{ t('agent.check') }} <span>({{ t('agent.optionalArgv') }})</span></label
-            >
-            <input
-              id="project-check"
-              v-model="projectCheck"
-              maxlength="2048"
-              placeholder="/usr/bin/npm test"
-            />
-            <button class="primary-button" type="submit" :disabled="registeringProject">
-              {{ registeringProject ? t('agent.validatingProject') : t('agent.saveProject') }}
-            </button>
-          </form>
-        </AppDialog>
-        <div v-if="activeProjects.some((entry) => entry.appCapable)" class="managed-apps">
-          <AgentAppPanel
-            v-for="project in activeProjects.filter((entry) => entry.appCapable)"
-            :key="project.id"
-            :project-id="project.id"
-            :name="project.name"
-            :runner-available="!runnerOffline"
-          />
-        </div>
+          {{ t('agent.newTask') }}
+        </button>
+        <span v-if="runnerOffline" class="overview-disabled-reason" role="status">{{
+          t('agent.actionsDisabled')
+        }}</span>
       </div>
-
-      <template v-else>
-        <div class="task-toolbar">
-          <AgentTaskMetrics
-            v-if="selectedTask && selectedDurableRun"
-            :key="selectedTask.task.id"
-            :task-id="selectedTask.task.id"
-            :run-id="selectedDurableRun.id"
-            :runtime="runtime"
-            :scope="metricsScope"
-            :active="selectedIsActive"
-            :initial="selectedTask.telemetry"
-          />
-          <nav class="task-view-tabs" role="tablist" :aria-label="t('agent.taskView')">
-            <button
-              type="button"
-              role="tab"
-              :aria-selected="taskView === 'activity'"
-              :class="{ active: taskView === 'activity' }"
-              @click="taskView = 'activity'"
-            >
-              {{ t('agent.conversation') }}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              :aria-selected="taskView === 'changes'"
-              :class="{
-                active: taskView === 'changes',
-              }"
-              :disabled="selectedDurableRun === undefined"
-              @click="taskView = 'changes'"
-            >
-              {{ t('agent.changes') }}
-              <span v-if="selectedResult">{{ selectedResult.files.length }}</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              :aria-selected="taskView === 'desktop'"
-              :class="{
-                active: taskView === 'desktop',
-              }"
-              @click="taskView = 'desktop'"
-            >
-              {{ t('desktop.title') }}
-            </button>
-            <button
-              v-if="selectedAppProject"
-              type="button"
-              role="tab"
-              :aria-selected="taskView === 'preview'"
-              :class="{ active: taskView === 'preview' }"
-              @click="taskView = 'preview'"
-            >
-              {{ t('agent.appPreview') }}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              :aria-selected="taskView === 'details'"
-              :class="{ active: taskView === 'details' }"
-              @click="taskView = 'details'"
-            >
-              {{ t('agent.details') }}
-            </button>
-          </nav>
-          <span
-            class="live-chip task-connection"
-            :class="chipState"
-            role="status"
-            :aria-label="chipText"
-            :title="chipText"
-          >
-            <span class="live-dot" aria-hidden="true"></span>
-          </span>
-          <button
-            v-if="connection === 'disconnected'"
-            class="text-button"
-            type="button"
-            :title="streamIssue?.message"
-            @click="cockpit.reconnect"
-          >
+      <section v-if="dataUnavailable" class="panel task-load-error" role="status">
+        <h3>{{ t('agent.loadFailed') }}</h3>
+        <p>{{ t('agent.loadFailedHint') }}</p>
+        <div class="task-load-error-actions">
+          <button class="text-button" type="button" @click="cockpit.reconnect">
             {{ t('agent.reconnect') }}
           </button>
+          <button class="text-button" type="button" @click="cockpit.refreshTasks()">
+            {{ t('agent.reload') }}
+          </button>
+        </div>
+      </section>
+      <AgentTaskList
+        v-else
+        :items="tasks.items"
+        :loading="tasksLoading"
+        @select="cockpit.selectTask"
+      />
+
+      <AppDialog v-if="showTaskDialog" :title="t('agent.newTask')" @close="showTaskDialog = false">
+        <form class="agent-form" @submit.prevent="startRun">
+          <label for="agent-project-mode">{{ t('agent.projectSource') }}</label>
+          <select
+            id="agent-project-mode"
+            v-model="projectMode"
+            :disabled="creatingProject || submitting"
+          >
+            <option value="existing">{{ t('agent.existingProject') }}</option>
+            <option value="app">{{ t('agent.newAppProject') }}</option>
+            <option value="github">{{ t('agent.cloneGithub') }}</option>
+          </select>
+          <template v-if="projectMode !== 'existing'">
+            <label for="new-project-name">{{ t('agent.projectName') }}</label>
+            <input
+              id="new-project-name"
+              v-model="newProjectName"
+              required
+              maxlength="160"
+              :disabled="creatingProject || submitting"
+            />
+            <template v-if="projectMode === 'github'">
+              <label for="github-url">{{ t('agent.githubUrl') }}</label>
+              <input
+                id="github-url"
+                v-model="githubUrl"
+                type="url"
+                required
+                maxlength="512"
+                placeholder="https://github.com/owner/repository"
+                :disabled="creatingProject || submitting"
+              />
+              <p>{{ t('agent.githubHint') }}</p>
+            </template>
+            <p v-else>{{ t('agent.newAppHint') }}</p>
+          </template>
+          <template v-else>
+            <label for="agent-project">{{ t('agent.project') }}</label>
+            <select
+              id="agent-project"
+              v-model="projectId"
+              required
+              :disabled="creatingProject || submitting || (projectsLoading && !selectedProject)"
+            >
+              <option v-if="!selectedProject" disabled :value="projectId">
+                {{
+                  requestedProject?.id === projectId
+                    ? requestedProject.name
+                    : t('agent.selectProject')
+                }}
+              </option>
+              <option v-for="project in activeProjects" :key="project.id" :value="project.id">
+                {{ project.name }}
+              </option>
+            </select>
+            <p v-if="!selectedProject && projectsLoading" role="status">
+              {{ t('projects.loading') }}
+            </p>
+            <p v-else-if="!selectedProject && projectId" role="status">
+              {{ t('agent.projectUnavailable') }}
+            </p>
+            <button
+              class="text-button project-add-toggle"
+              type="button"
+              @click="showProjectForm = !showProjectForm"
+            >
+              {{ showProjectForm ? t('agent.closeProjectForm') : t('agent.addLocalProject') }}
+            </button>
+          </template>
+          <label for="agent-name"
+            >{{ t('agent.name') }} <span>({{ t('agent.optional') }})</span></label
+          >
+          <input
+            id="agent-name"
+            v-model="name"
+            maxlength="160"
+            :placeholder="t('agent.namePlaceholder')"
+          />
+          <label for="agent-duration">{{ t('agent.duration') }}</label>
+          <select
+            id="agent-duration"
+            v-model="durationMinutes"
+            :disabled="submitting || creatingProject"
+          >
+            <option v-for="minutes in AGENT_RUN_DURATIONS_MINUTES" :key="minutes" :value="minutes">
+              {{ t(`agent.duration.${minutes}`) }}
+            </option>
+          </select>
+          <label for="agent-task">{{ t('agent.task') }}</label>
+          <textarea
+            id="agent-task"
+            v-model="task"
+            maxlength="65536"
+            rows="9"
+            required
+            :autofocus="requestedProject !== undefined"
+            :placeholder="t('agent.taskPlaceholder')"
+          ></textarea>
+          <AgentDictation
+            :disabled="submitting || creatingProject"
+            @busy="dictating = $event"
+            @transcript="task = [task.trimEnd(), $event].filter(Boolean).join(' ')"
+          />
+          <AgentImagePicker
+            v-model="taskImages"
+            :disabled="submitting || creatingProject"
+            @busy="preparingImages = $event"
+          />
+          <p v-if="runnerOffline" class="dialog-disabled-note" role="status">
+            {{ t('agent.actionsDisabled') }}
+          </p>
+          <div class="agent-form-actions">
+            <button
+              class="primary-button"
+              type="submit"
+              :disabled="
+                !engineMode.agentsAllowed ||
+                runnerOffline ||
+                creatingProject ||
+                submitting ||
+                preparingImages ||
+                dictating ||
+                task.trim() === '' ||
+                (projectMode === 'existing' ? !selectedProject : newProjectName.trim() === '')
+              "
+            >
+              {{
+                creatingProject
+                  ? t('agent.creatingProject')
+                  : submitting
+                    ? t('agent.starting')
+                    : t('agent.start')
+              }}
+            </button>
+          </div>
+        </form>
+
+        <form
+          v-if="showProjectForm"
+          class="panel agent-form project-form"
+          @submit.prevent="addProject"
+        >
+          <h3>{{ t('agent.registerProject') }}</h3>
+          <label for="project-name">{{ t('agent.projectName') }}</label>
+          <input id="project-name" v-model="projectName" required maxlength="160" />
+          <label for="project-path">{{ t('agent.localGitPath') }}</label>
+          <input
+            id="project-path"
+            v-model="projectPath"
+            required
+            maxlength="1024"
+            placeholder="/path/to/projects/..."
+          />
+          <label for="project-branch">{{ t('agent.targetBranch') }}</label>
+          <input id="project-branch" v-model="projectBranch" required maxlength="256" />
+          <label for="project-workdir">{{ t('agent.workdir') }}</label>
+          <input id="project-workdir" v-model="projectWorkdir" required maxlength="512" />
+          <label for="project-edit-paths"
+            >{{ t('agent.allowedPaths') }} <span>({{ t('agent.commaSeparated') }})</span></label
+          >
+          <input
+            id="project-edit-paths"
+            v-model="projectEditPaths"
+            required
+            maxlength="2048"
+            placeholder="src, tests"
+          />
+          <label for="project-dependency"
+            >{{ t('agent.dependencies') }} <span>({{ t('agent.optionalRelative') }})</span></label
+          >
+          <input
+            id="project-dependency"
+            v-model="projectDependency"
+            maxlength="512"
+            placeholder="node_modules"
+          />
+          <label for="project-check"
+            >{{ t('agent.check') }} <span>({{ t('agent.optionalArgv') }})</span></label
+          >
+          <input
+            id="project-check"
+            v-model="projectCheck"
+            maxlength="2048"
+            placeholder="/usr/bin/npm test"
+          />
+          <button class="primary-button" type="submit" :disabled="registeringProject">
+            {{ registeringProject ? t('agent.validatingProject') : t('agent.saveProject') }}
+          </button>
+        </form>
+      </AppDialog>
+      <div v-if="activeProjects.some((entry) => entry.appCapable)" class="managed-apps">
+        <AgentAppPanel
+          v-for="project in activeProjects.filter((entry) => entry.appCapable)"
+          :key="project.id"
+          :project-id="project.id"
+          :name="project.name"
+          :runner-available="!runnerOffline"
+        />
+      </div>
+    </div>
+
+    <template v-else>
+      <div class="task-toolbar">
+        <AgentTaskMetrics
+          v-if="selectedTask && selectedDurableRun"
+          :key="selectedTask.task.id"
+          :task-id="selectedTask.task.id"
+          :run-id="selectedDurableRun.id"
+          :runtime="runtime"
+          :scope="metricsScope"
+          :active="selectedIsActive"
+          :initial="selectedTask.telemetry"
+        />
+        <nav class="task-view-tabs" role="tablist" :aria-label="t('agent.taskView')">
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="taskView === 'activity'"
+            :class="{ active: taskView === 'activity' }"
+            @click="taskView = 'activity'"
+          >
+            {{ t('agent.conversation') }}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="taskView === 'changes'"
+            :class="{
+              active: taskView === 'changes',
+            }"
+            :disabled="selectedDurableRun === undefined"
+            @click="taskView = 'changes'"
+          >
+            {{ t('agent.changes') }}
+            <span v-if="selectedResult">{{ selectedResult.files.length }}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="taskView === 'desktop'"
+            :class="{
+              active: taskView === 'desktop',
+            }"
+            @click="taskView = 'desktop'"
+          >
+            {{ t('desktop.title') }}
+          </button>
+          <button
+            v-if="selectedAppProject"
+            type="button"
+            role="tab"
+            :aria-selected="taskView === 'preview'"
+            :class="{ active: taskView === 'preview' }"
+            @click="taskView = 'preview'"
+          >
+            {{ t('agent.appPreview') }}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="taskView === 'details'"
+            :class="{ active: taskView === 'details' }"
+            @click="taskView = 'details'"
+          >
+            {{ t('agent.details') }}
+          </button>
+        </nav>
+        <span
+          class="live-chip task-connection"
+          :class="chipState"
+          role="status"
+          :aria-label="chipText"
+          :title="chipText"
+        >
+          <span class="live-dot" aria-hidden="true"></span>
+        </span>
+        <button
+          v-if="connection === 'disconnected'"
+          class="text-button"
+          type="button"
+          :title="streamIssue?.message"
+          @click="cockpit.reconnect"
+        >
+          {{ t('agent.reconnect') }}
+        </button>
+      </div>
+
+      <div
+        v-if="taskView !== 'details'"
+        ref="splitElement"
+        class="task-live-workspace"
+        :style="splitWorkspace ? workspaceSplit.style.value : undefined"
+        :class="{
+          'split-workspace': splitWorkspace,
+          'screenshot-workspace': taskView === 'desktop',
+        }"
+      >
+        <div
+          v-show="splitWorkspace || taskView === 'activity'"
+          class="conversation-view"
+          role="tabpanel"
+        >
+          <AgentTimeline
+            :key="historyLoading ? 'history-loading' : selectedDurableRun?.id"
+            :items="displayedSnapshot?.timeline ?? []"
+            :loading="tasksLoading || historyLoading"
+            :durable-run-status="selectedDurableRun?.status"
+            :is-live-run="selectedIsActive && !isHistoricalRun"
+            :run-id="displayedSnapshot?.runId"
+            :subagents="displayedSnapshot?.subagents"
+          />
+
+          <AgentPendingMessages
+            v-if="!isHistoricalRun"
+            :pending-steering="displayedSnapshot?.pendingSteering"
+            :deliveries="selectedSteering"
+          />
+          <AgentTaskInput
+            v-if="
+              inputAvailability === 'steer' ||
+              inputAvailability === 'answer' ||
+              inputAvailability === 'continue'
+            "
+            :task-id="selectedTask!.task.id"
+            :base-mode="inputAvailability"
+            :is-active="selectedIsActive"
+            :can-toggle-followup="
+              inputAvailability === 'steer' && selectedTask?.queuedFollowup === undefined
+            "
+            :question="selectedTask?.openQuestion?.question"
+            :queued-followup="selectedTask?.queuedFollowup"
+            :steering="steering"
+            :continuing="continuing"
+            :cancelling="cancelling"
+            :can-pause="displayedSnapshot?.engine === 'pi-durable'"
+            :on-submit="sendTaskMessage"
+            @cancel="cancelRun"
+            @pause="cockpit.pause"
+          />
+
+          <p v-else-if="inputAvailability === 'offline'" class="task-note" role="status">
+            {{ t('agent.offlineInput') }}
+          </p>
+          <div v-else-if="inputAvailability === 'history'" class="task-note" role="status">
+            <p>{{ t('agent.historyNote') }}</p>
+            <button
+              class="text-button"
+              type="button"
+              @click="selectRun(selectedTask!.task.latestRun.id)"
+            >
+              {{ t('agent.backToCurrentRun') }}
+            </button>
+          </div>
+          <p v-else-if="inputAvailability === 'archived'" class="task-note" role="status">
+            {{ t('agent.archivedNote') }}
+          </p>
+          <div v-else-if="inputAvailability === 'queued'" class="task-note" role="status">
+            <p>{{ t('agent.queueWaiting') }}</p>
+            <button class="text-button" type="button" :disabled="cancelling" @click="cancelRun">
+              {{ t('agent.cancelQueued') }}
+            </button>
+          </div>
+          <p
+            v-else-if="inputAvailability === 'noCapacity' && engineMode.agentsAllowed"
+            class="task-note"
+            role="status"
+          >
+            {{ t('agent.noCapacity') }}
+          </p>
         </div>
 
         <div
-          v-if="taskView !== 'details'"
-          ref="splitElement"
-          class="task-live-workspace"
-          :style="splitWorkspace ? workspaceSplit.style.value : undefined"
-          :class="{
-            'split-workspace': splitWorkspace,
-            'screenshot-workspace': taskView === 'desktop',
-          }"
-        >
-          <div
-            v-show="splitWorkspace || taskView === 'activity'"
-            class="conversation-view"
-            role="tabpanel"
-          >
-            <AgentTimeline
-              :key="historyLoading ? 'history-loading' : selectedDurableRun?.id"
-              :items="displayedSnapshot?.timeline ?? []"
-              :loading="tasksLoading || historyLoading"
-              :durable-run-status="selectedDurableRun?.status"
-              :is-live-run="selectedIsActive && !isHistoricalRun"
-              :run-id="displayedSnapshot?.runId"
-              :subagents="displayedSnapshot?.subagents"
-            />
+          v-if="splitWorkspace"
+          class="workspace-splitter"
+          role="separator"
+          tabindex="0"
+          aria-orientation="vertical"
+          :aria-label="t('workspace.resize')"
+          :aria-valuenow="Math.round(workspaceSplit.ratio.value)"
+          :aria-valuemin="25"
+          :aria-valuemax="75"
+          @pointerdown="workspaceSplit.start"
+          @pointermove="workspaceSplit.move"
+          @pointerup="workspaceSplit.end"
+          @pointercancel="workspaceSplit.end"
+          @lostpointercapture="workspaceSplit.end"
+          @keydown="workspaceSplit.key"
+        ></div>
+        <AgentAppPanel
+          v-if="taskView === 'preview' && selectedAppProject"
+          class="app-preview-view"
+          :project-id="selectedAppProject.id"
+          :name="selectedAppProject.name"
+          :run-id="selectedDurableRun?.id"
+          :revision="selectedDurableRun?.resultRevision"
+          :runner-available="!runnerOffline"
+          :can-start="
+            selectedDurableRun?.status === 'completed' &&
+            selectedDurableRun?.resultRevision !== undefined
+          "
+        />
 
-            <AgentPendingMessages
-              v-if="!isHistoricalRun"
-              :pending-steering="displayedSnapshot?.pendingSteering"
-              :deliveries="selectedSteering"
-            />
-            <AgentTaskInput
-              v-if="
-                inputAvailability === 'steer' ||
-                inputAvailability === 'answer' ||
-                inputAvailability === 'continue'
-              "
-              :task-id="selectedTask!.task.id"
-              :base-mode="inputAvailability"
-              :is-active="selectedIsActive"
-              :can-toggle-followup="
-                inputAvailability === 'steer' && selectedTask?.queuedFollowup === undefined
-              "
-              :question="selectedTask?.openQuestion?.question"
-              :queued-followup="selectedTask?.queuedFollowup"
-              :steering="steering"
-              :continuing="continuing"
-              :cancelling="cancelling"
-              :can-pause="displayedSnapshot?.engine === 'pi-durable'"
-              :on-submit="sendTaskMessage"
-              @cancel="cancelRun"
-              @pause="cockpit.pause"
-            />
-
-            <p v-else-if="inputAvailability === 'offline'" class="task-note" role="status">
-              {{ t('agent.offlineInput') }}
-            </p>
-            <div v-else-if="inputAvailability === 'history'" class="task-note" role="status">
-              <p>{{ t('agent.historyNote') }}</p>
-              <button
-                class="text-button"
-                type="button"
-                @click="selectRun(selectedTask!.task.latestRun.id)"
-              >
-                {{ t('agent.backToCurrentRun') }}
-              </button>
-            </div>
-            <p v-else-if="inputAvailability === 'archived'" class="task-note" role="status">
-              {{ t('agent.archivedNote') }}
-            </p>
-            <div v-else-if="inputAvailability === 'queued'" class="task-note" role="status">
-              <p>{{ t('agent.queueWaiting') }}</p>
-              <button class="text-button" type="button" :disabled="cancelling" @click="cancelRun">
-                {{ t('agent.cancelQueued') }}
-              </button>
-            </div>
-            <p
-              v-else-if="inputAvailability === 'noCapacity' && engineMode.agentsAllowed"
-              class="task-note"
-              role="status"
-            >
-              {{ t('agent.noCapacity') }}
-            </p>
-          </div>
-
-          <div
-            v-if="splitWorkspace"
-            class="workspace-splitter"
-            role="separator"
-            tabindex="0"
-            aria-orientation="vertical"
-            :aria-label="t('workspace.resize')"
-            :aria-valuenow="Math.round(workspaceSplit.ratio.value)"
-            :aria-valuemin="25"
-            :aria-valuemax="75"
-            @pointerdown="workspaceSplit.start"
-            @pointermove="workspaceSplit.move"
-            @pointerup="workspaceSplit.end"
-            @pointercancel="workspaceSplit.end"
-            @lostpointercapture="workspaceSplit.end"
-            @keydown="workspaceSplit.key"
-          ></div>
-          <AgentAppPanel
-            v-if="taskView === 'preview' && selectedAppProject"
-            class="app-preview-view"
-            :project-id="selectedAppProject.id"
-            :name="selectedAppProject.name"
-            :run-id="selectedDurableRun?.id"
-            :revision="selectedDurableRun?.resultRevision"
-            :runner-available="!runnerOffline"
-            :can-start="
-              selectedDurableRun?.status === 'completed' &&
-              selectedDurableRun?.resultRevision !== undefined
+        <AgentDesktopPanel
+          v-if="selectedDurableRun && taskView === 'desktop'"
+          :key="selectedDurableRun.id"
+          :run-id="selectedDurableRun.id"
+          :items="displayedSnapshot?.timeline ?? []"
+        />
+        <section v-show="taskView === 'changes'" class="changes-view" role="tabpanel">
+          <AgentResultPanel
+            v-if="
+              selectedResult &&
+              selectedResult.runId === selectedDurableRun?.id &&
+              !['queued', 'starting', 'running'].includes(selectedDurableRun?.status ?? '')
             "
+            :result="selectedResult"
+            :task-id="selectedTask?.task.id"
+            :accepting="accepting"
+            :merging="merging"
+            :resolving="resolving"
+            :can-resolve-conflict="conflictedRunId === selectedResult?.runId"
+            :runner-available="!runnerOffline"
+            @accept="cockpit.acceptResult"
+            @merge="cockpit.mergeResult"
+            @resolve-conflict="resolveConflict"
           />
-
-          <AgentDesktopPanel
-            v-if="selectedDurableRun && taskView === 'desktop'"
-            :key="selectedDurableRun.id"
+          <p v-else-if="selectedDurableRun?.status === 'queued'" class="task-note" role="status">
+            {{ t('agent.queueNoChanges') }}
+          </p>
+          <AgentLiveChanges
+            v-else-if="selectedTask && selectedDurableRun"
+            :task-id="selectedTask.task.id"
             :run-id="selectedDurableRun.id"
-            :items="displayedSnapshot?.timeline ?? []"
+            :active="['starting', 'running'].includes(selectedDurableRun.status)"
+            :visible="taskView === 'changes'"
           />
-          <section v-show="taskView === 'changes'" class="changes-view" role="tabpanel">
-            <AgentResultPanel
-              v-if="
-                selectedResult &&
-                selectedResult.runId === selectedDurableRun?.id &&
-                !['queued', 'starting', 'running'].includes(selectedDurableRun?.status ?? '')
-              "
-              :result="selectedResult"
-              :task-id="selectedTask?.task.id"
-              :accepting="accepting"
-              :merging="merging"
-              :resolving="resolving"
-              :can-resolve-conflict="conflictedRunId === selectedResult?.runId"
-              :runner-available="!runnerOffline"
-              @accept="cockpit.acceptResult"
-              @merge="cockpit.mergeResult"
-              @resolve-conflict="resolveConflict"
-            />
-            <p v-else-if="selectedDurableRun?.status === 'queued'" class="task-note" role="status">
-              {{ t('agent.queueNoChanges') }}
-            </p>
-            <AgentLiveChanges
-              v-else-if="selectedTask && selectedDurableRun"
-              :task-id="selectedTask.task.id"
-              :run-id="selectedDurableRun.id"
-              :active="['starting', 'running'].includes(selectedDurableRun.status)"
-              :visible="taskView === 'changes'"
-            />
-            <p v-else class="task-empty">{{ t('agent.noResult') }}</p>
-          </section>
-        </div>
+          <p v-else class="task-empty">{{ t('agent.noResult') }}</p>
+        </section>
+      </div>
 
-        <section v-else class="details-view" role="tabpanel">
-          <label class="task-metric-scope"
-            ><span>{{ t('metrics.task') }}</span
-            ><select v-model="metricsScope">
-              <option value="task">{{ t('metrics.allRuns') }}</option>
-              <option value="run">{{ t('metrics.selectedRun') }}</option>
-            </select></label
+      <section v-else class="details-view" role="tabpanel">
+        <label class="task-metric-scope"
+          ><span>{{ t('metrics.task') }}</span
+          ><select v-model="metricsScope">
+            <option value="task">{{ t('metrics.allRuns') }}</option>
+            <option value="run">{{ t('metrics.selectedRun') }}</option>
+          </select></label
+        >
+        <section class="panel task-metadata" :aria-label="t('agent.details')">
+          <p v-if="taskState.action">{{ taskState.action }}</p>
+          <dl class="task-properties">
+            <dt>{{ t('agent.runtime') }}</dt>
+            <dd>{{ runtime }}</dd>
+            <dt>{{ t('details.taskId') }}</dt>
+            <dd>
+              <code>{{ selectedTask?.task.id }}</code>
+            </dd>
+            <dt>{{ t('details.runId') }}</dt>
+            <dd>
+              <code>{{ selectedDurableRun?.id }}</code>
+            </dd>
+            <dt>{{ t('details.profile') }}</dt>
+            <dd>{{ selectedDurableRun?.profileId }}</dd>
+            <dt>{{ t('details.revision') }}</dt>
+            <dd>
+              <code>{{
+                selectedDurableRun?.resultRevision ?? selectedDurableRun?.baseRevision
+              }}</code>
+            </dd>
+            <template v-if="displayedSnapshot?.model"
+              ><dt>{{ t('details.model') }}</dt>
+              <dd>{{ displayedSnapshot.model }}</dd></template
+            >
+          </dl>
+          <button
+            class="text-button regenerate-title"
+            type="button"
+            :disabled="!canRegenerateTitle"
+            @click="regenerateTitle"
           >
-          <section class="panel task-metadata" :aria-label="t('agent.details')">
-            <p v-if="taskState.action">{{ taskState.action }}</p>
-            <dl class="task-properties">
-              <dt>{{ t('agent.runtime') }}</dt>
-              <dd>{{ runtime }}</dd>
-              <dt>{{ t('details.taskId') }}</dt>
-              <dd>
-                <code>{{ selectedTask?.task.id }}</code>
-              </dd>
-              <dt>{{ t('details.runId') }}</dt>
-              <dd>
-                <code>{{ selectedDurableRun?.id }}</code>
-              </dd>
-              <dt>{{ t('details.profile') }}</dt>
-              <dd>{{ selectedDurableRun?.profileId }}</dd>
-              <dt>{{ t('details.revision') }}</dt>
-              <dd>
-                <code>{{
-                  selectedDurableRun?.resultRevision ?? selectedDurableRun?.baseRevision
-                }}</code>
-              </dd>
-              <template v-if="displayedSnapshot?.model"
-                ><dt>{{ t('details.model') }}</dt>
-                <dd>{{ displayedSnapshot.model }}</dd></template
-              >
-            </dl>
+            {{ regeneratingTitle ? t('agent.regeneratingTitle') : t('agent.regenerateTitle') }}
+          </button>
+        </section>
+        <nav class="details-subnav" role="tablist" :aria-label="t('agent.details')">
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="detailSection === 'runs'"
+            :class="{ active: detailSection === 'runs' }"
+            @click="detailSection = 'runs'"
+          >
+            {{ t('agent.runs') }}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="detailSection === 'review'"
+            :class="{ active: detailSection === 'review' }"
+            :disabled="selectedDurableRun?.resultRevision === undefined"
+            @click="detailSection = 'review'"
+          >
+            {{ t('agent.reviews') }}
+            <span v-if="selectedTask?.reviews.length">{{ selectedTask.reviews.length }}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="detailSection === 'release'"
+            :class="{ active: detailSection === 'release' }"
+            :disabled="selectedDurableRun?.resultRevision === undefined"
+            @click="detailSection = 'release'"
+          >
+            {{ t('agent.release') }}
+            <span v-if="selectedReleases.length">{{ selectedReleases.length }}</span>
+          </button>
+        </nav>
+
+        <div
+          v-if="detailSection === 'runs'"
+          class="panel run-sidebar"
+          role="tabpanel"
+          :aria-label="t('agent.runs')"
+        >
+          <nav class="run-list" :aria-label="t('agent.runs')">
             <button
-              class="text-button regenerate-title"
+              v-for="entry in runEntries"
+              :key="entry.run.id"
               type="button"
-              :disabled="!canRegenerateTitle"
-              @click="regenerateTitle"
+              :class="{
+                active:
+                  selectedRunId === entry.run.id ||
+                  (selectedRunId === undefined && entry.isCurrent),
+              }"
+              :title="entry.fullTitle"
+              :aria-current="
+                selectedRunId === entry.run.id || (selectedRunId === undefined && entry.isCurrent)
+                  ? 'true'
+                  : undefined
+              "
+              @click="selectRun(entry.run.id, false)"
             >
-              {{ regeneratingTitle ? t('agent.regeneratingTitle') : t('agent.regenerateTitle') }}
-            </button>
-          </section>
-          <nav class="details-subnav" role="tablist" :aria-label="t('agent.details')">
-            <button
-              type="button"
-              role="tab"
-              :aria-selected="detailSection === 'runs'"
-              :class="{ active: detailSection === 'runs' }"
-              @click="detailSection = 'runs'"
-            >
-              {{ t('agent.runs') }}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              :aria-selected="detailSection === 'review'"
-              :class="{ active: detailSection === 'review' }"
-              :disabled="selectedDurableRun?.resultRevision === undefined"
-              @click="detailSection = 'review'"
-            >
-              {{ t('agent.reviews') }}
-              <span v-if="selectedTask?.reviews.length">{{ selectedTask.reviews.length }}</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              :aria-selected="detailSection === 'release'"
-              :class="{ active: detailSection === 'release' }"
-              :disabled="selectedDurableRun?.resultRevision === undefined"
-              @click="detailSection = 'release'"
-            >
-              {{ t('agent.release') }}
-              <span v-if="selectedReleases.length">{{ selectedReleases.length }}</span>
+              <span class="run-entry-heading">
+                <strong
+                  ><span class="run-entry-number">{{ entry.number }}.</span>
+                  {{ entry.title }}</strong
+                >
+                <em v-if="entry.isCurrent">{{ t('agent.currentRun') }}</em>
+              </span>
+              <span class="run-entry-meta">
+                <small>{{ runStatusLabel(entry.run.status, undefined) }}</small>
+                <time :datetime="entry.run.createdAt">
+                  {{ formatShortDateTime(entry.run.createdAt) }}
+                </time>
+              </span>
             </button>
           </nav>
+        </div>
 
-          <div
-            v-if="detailSection === 'runs'"
-            class="panel run-sidebar"
-            role="tabpanel"
-            :aria-label="t('agent.runs')"
-          >
-            <nav class="run-list" :aria-label="t('agent.runs')">
-              <button
-                v-for="entry in runEntries"
-                :key="entry.run.id"
-                type="button"
-                :class="{
-                  active:
-                    selectedRunId === entry.run.id ||
-                    (selectedRunId === undefined && entry.isCurrent),
-                }"
-                :title="entry.fullTitle"
-                :aria-current="
-                  selectedRunId === entry.run.id || (selectedRunId === undefined && entry.isCurrent)
-                    ? 'true'
-                    : undefined
-                "
-                @click="selectRun(entry.run.id, false)"
-              >
-                <span class="run-entry-heading">
-                  <strong
-                    ><span class="run-entry-number">{{ entry.number }}.</span>
-                    {{ entry.title }}</strong
-                  >
-                  <em v-if="entry.isCurrent">{{ t('agent.currentRun') }}</em>
-                </span>
-                <span class="run-entry-meta">
-                  <small>{{ runStatusLabel(entry.run.status, undefined) }}</small>
-                  <time :datetime="entry.run.createdAt">
-                    {{ formatShortDateTime(entry.run.createdAt) }}
-                  </time>
-                </span>
-              </button>
-            </nav>
-          </div>
+        <AgentReviewPanel
+          v-else-if="detailSection === 'review'"
+          :reviews="selectedTask?.reviews ?? []"
+          :result="selectedResult"
+          :may-start="mayStart"
+          :reviewing="reviewing"
+          :correcting="correcting"
+          :live-snapshot="snapshot"
+          @review="startReview"
+          @correct="startCorrection"
+        />
 
-          <AgentReviewPanel
-            v-else-if="detailSection === 'review'"
-            :reviews="selectedTask?.reviews ?? []"
-            :result="selectedResult"
-            :may-start="mayStart"
-            :reviewing="reviewing"
-            :correcting="correcting"
-            :live-snapshot="snapshot"
-            @review="startReview"
-            @correct="startCorrection"
-          />
-
-          <AgentReleasePanel
-            v-else
-            :result="selectedResult"
-            :releases="selectedReleases"
-            :capable="releaseCapable"
-            :releasing="releasing"
-            :deploying="deploying"
-            :deployment="selectedTask?.deployment"
-            :runner-available="!runnerOffline"
-            @prepare="cockpit.startRelease"
-            @activate="cockpit.activateRelease"
-            @rollback="cockpit.rollbackRelease"
-          />
-        </section>
-      </template>
+        <AgentReleasePanel
+          v-else
+          :result="selectedResult"
+          :releases="selectedReleases"
+          :capable="releaseCapable"
+          :releasing="releasing"
+          :deploying="deploying"
+          :deployment="selectedTask?.deployment"
+          :runner-available="!runnerOffline"
+          @prepare="cockpit.startRelease"
+          @activate="cockpit.activateRelease"
+          @rollback="cockpit.rollbackRelease"
+        />
+      </section>
+    </template>
   </section>
 </template>

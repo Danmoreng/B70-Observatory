@@ -139,7 +139,9 @@ describe('buildApp with a database (M2)', () => {
 
     const body = parseHealthPayload(response.json());
     expect(body.status).toBe('ok');
-    expect(prepare.mock.calls.flat()).toEqual(['SELECT id FROM metric_samples ORDER BY id DESC LIMIT 1']);
+    expect(prepare.mock.calls.flat()).toEqual([
+      'SELECT id FROM metric_samples ORDER BY id DESC LIMIT 1',
+    ]);
     expect(body.checks.some((check) => check.name === 'database' && check.status === 'ok')).toBe(
       true
     );

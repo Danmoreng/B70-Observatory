@@ -1,12 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import {
-  cpSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  lstatSync,
-} from 'node:fs';
+import { cpSync, readFileSync, readdirSync, rmSync, lstatSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { stageApprovedDesktop, stageApprovedBrowsers } from './desktop-artifact.js';
 
@@ -138,7 +132,8 @@ const memory = run(
   60_000
 );
 let buildLog = `\n## Stage approved memory runtime\n${memory.log}`;
-if (!memory.ok) fail('Memory runtime could not be staged; the active version was not changed.', buildLog);
+if (!memory.ok)
+  fail('Memory runtime could not be staged; the active version was not changed.', buildLog);
 
 for (const command of config.commands) {
   const result = run(command.argv, cwd, 20 * 60_000);
@@ -170,20 +165,32 @@ try {
       sha256: createHash('sha256').update(readFileSync(path)).digest('hex'),
     }));
   const names = new Set(actual.map(({ file }) => file));
-  const required = ['server.cjs', 'runner.mjs', 'web/index.html', 'runtime/memory/vec0.so',
-    'runtime/pi-env', 'node_modules/sharp/package.json'];
+  const required = [
+    'server.cjs',
+    'runner.mjs',
+    'web/index.html',
+    'runtime/memory/vec0.so',
+    'runtime/pi-env',
+    'node_modules/sharp/package.json',
+  ];
   artifactDigest = createHash('sha256').update(JSON.stringify(actual)).digest('hex');
   if (
-    manifest.version !== 1 || manifest.target !== 'observatory' ||
-    manifest.revision !== config.revision || manifest.compatibility !== 1 ||
+    manifest.version !== 1 ||
+    manifest.target !== 'observatory' ||
+    manifest.revision !== config.revision ||
+    manifest.compatibility !== 1 ||
     manifest.artifactDigest !== artifactDigest ||
     JSON.stringify(declared) !== JSON.stringify(actual) ||
     !required.every((file) => names.has(file))
-  ) throw new Error('Production artifact does not match the selected release and manifest.');
+  )
+    throw new Error('Production artifact does not match the selected release and manifest.');
   rmSync(artifact, { recursive: true, force: true });
   cpSync(prepared, artifact, { recursive: true, dereference: false, errorOnExist: true });
 } catch (error) {
-  fail(error instanceof Error ? error.message : 'Production artifact verification failed.', buildLog);
+  fail(
+    error instanceof Error ? error.message : 'Production artifact verification failed.',
+    buildLog
+  );
 }
 
 finish({

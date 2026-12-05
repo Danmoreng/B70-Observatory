@@ -10,14 +10,12 @@ export function registerSpeechRoutes(app: FastifyInstance, speech?: SpeechTransc
   app.post('/api/speech/transcribe', { bodyLimit: 12 * 1024 * 1024 }, async (request, reply) => {
     reply.header('cache-control', 'no-store');
     if (!speech?.available())
-      return reply
-        .code(503)
-        .send({
-          error: {
-            code: 'service_unavailable',
-            message: 'Local speech recognition is unavailable.',
-          },
-        });
+      return reply.code(503).send({
+        error: {
+          code: 'service_unavailable',
+          message: 'Local speech recognition is unavailable.',
+        },
+      });
     const parsed = SpeechInputSchema.safeParse(request.body);
     if (!parsed.success)
       return reply

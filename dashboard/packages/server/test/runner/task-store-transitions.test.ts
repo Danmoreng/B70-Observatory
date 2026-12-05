@@ -21,11 +21,14 @@ describe('durable run/turn transition contract (F7)', () => {
     store = createStore();
     const at = new Date('2026-11-07T12:00:00.000Z');
     return {
-      run: store.acceptRun({ task: 'Transition validation' }, {
-        profileId: 'coding-default-v1',
-        baseRevision: 'a'.repeat(40),
-        now: at,
-      }),
+      run: store.acceptRun(
+        { task: 'Transition validation' },
+        {
+          profileId: 'coding-default-v1',
+          baseRevision: 'a'.repeat(40),
+          now: at,
+        }
+      ),
       at,
     };
   }
@@ -84,11 +87,14 @@ describe('durable run/turn transition contract (F7)', () => {
   it('supports recovery: interrupted -> queued only via the explicit recovery command', () => {
     store = createStore();
     const at = new Date('2026-11-07T12:00:00.000Z');
-    const run = store!.acceptRun({ task: 'Transition validation' }, {
-      profileId: 'durable-v1',
-      baseRevision: 'a'.repeat(40),
-      now: at,
-    });
+    const run = store!.acceptRun(
+      { task: 'Transition validation' },
+      {
+        profileId: 'durable-v1',
+        baseRevision: 'a'.repeat(40),
+        now: at,
+      }
+    );
     store!.markStarting(run, OWNER, at);
     store!.updateRunStatus(run.runId, 'running', undefined, at, OWNER);
     store!.updateRunStatus(run.runId, 'interrupted', 'Runner restarted.', at, OWNER);

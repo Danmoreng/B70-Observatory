@@ -79,18 +79,16 @@ describe.runIf(
   process.env.B70_RELEASE_BUILD !== '1' &&
     existsSync('/usr/bin/bwrap') &&
     existsSync('/usr/bin/systemd-run')
-)(
-  'target-host sandbox',
-  () => {
-    it('hides host files, sockets, secrets, network and protected host PIDs', async () => {
-      process.env.OBSERVATORY_PASSWORD_HASH = 'sentinel-must-not-cross';
-      const protectedServer = createServer();
-      await new Promise<void>((resolvePromise) =>
-        protectedServer.listen(0, '127.0.0.1', resolvePromise)
-      );
-      const address = protectedServer.address();
-      if (address === null || typeof address === 'string') throw new Error('missing test port');
-      const options = createFixture(`
+)('target-host sandbox', () => {
+  it('hides host files, sockets, secrets, network and protected host PIDs', async () => {
+    process.env.OBSERVATORY_PASSWORD_HASH = 'sentinel-must-not-cross';
+    const protectedServer = createServer();
+    await new Promise<void>((resolvePromise) =>
+      protectedServer.listen(0, '127.0.0.1', resolvePromise)
+    );
+    const address = protectedServer.address();
+    if (address === null || typeof address === 'string') throw new Error('missing test port');
+    const options = createFixture(`
 import fs from 'node:fs';
 import net from 'node:net';
 import { spawnSync } from 'node:child_process';
@@ -119,63 +117,63 @@ console.log(JSON.stringify({
   networkResult,
 }));
 `);
-      try {
-        const result = await collect(options);
-        expect(result.code, result.stderr).toBe(0);
-        const observation = JSON.parse(result.stdout.trim()) as Record<string, unknown>;
-        expect(observation).toMatchObject({
-          uid: 65534,
-          pid: 2,
-          home: '/home/agent',
-          operatorHome: false,
-          sourceRepository: false,
-          backup: false,
-          dockerSocket: false,
-          runtimeWritable: false,
-          profileWritable: false,
-          nestedUserns: 1,
-          signalResult: 'ESRCH',
-        });
-        expect(observation.secret).toBeUndefined();
-        expect(observation.networkResult).not.toBe('connected');
-        expect(readFileSync(join(options.workspace.path, 'result.txt'), 'utf8')).toBe(
-          'sandbox-owned'
-        );
-      } finally {
-        await new Promise<void>((resolvePromise) => protectedServer.close(() => resolvePromise()));
-      }
-    });
+    try {
+      const result = await collect(options);
+      expect(result.code, result.stderr).toBe(0);
+      const observation = JSON.parse(result.stdout.trim()) as Record<string, unknown>;
+      expect(observation).toMatchObject({
+        uid: 65534,
+        pid: 2,
+        home: '/home/agent',
+        operatorHome: false,
+        sourceRepository: false,
+        backup: false,
+        dockerSocket: false,
+        runtimeWritable: false,
+        profileWritable: false,
+        nestedUserns: 1,
+        signalResult: 'ESRCH',
+      });
+      expect(observation.secret).toBeUndefined();
+      expect(observation.networkResult).not.toBe('connected');
+      expect(readFileSync(join(options.workspace.path, 'result.txt'), 'utf8')).toBe(
+        'sandbox-owned'
+      );
+    } finally {
+      await new Promise<void>((resolvePromise) => protectedServer.close(() => resolvePromise()));
+    }
+  });
 
-    it('kills the complete PID namespace when the fixed runtime limit expires', async () => {
-      const options = createFixture(`
+  it('kills the complete PID namespace when the fixed runtime limit expires', async () => {
+    const options = createFixture(`
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
 spawn('/usr/bin/node', ['-e', "setTimeout(() => require('node:fs').writeFileSync('/workspace/escaped.txt', 'alive'), 2500)"], { detached: true, stdio: 'ignore' }).unref();
 await new Promise((resolve) => setTimeout(resolve, 5000));
 fs.writeFileSync('/workspace/parent-finished.txt', 'unexpected');
 `);
-      const result = await collect({
-        ...options,
-        limits: {
-          memoryBytes: 256 * 1024 * 1024,
-          cpuQuotaPercent: 50,
-          tasksMax: 16,
-          runtimeSeconds: 1,
-          tmpBytes: 32 * 1024 * 1024,
-        },
-      });
-      expect(result.code).not.toBe(0);
-      await new Promise((resolvePromise) => setTimeout(resolvePromise, 2800));
-      expect(existsSync(join(options.workspace.path, 'escaped.txt'))).toBe(false);
-      expect(existsSync(join(options.workspace.path, 'parent-finished.txt'))).toBe(false);
+    const result = await collect({
+      ...options,
+      limits: {
+        memoryBytes: 256 * 1024 * 1024,
+        cpuQuotaPercent: 50,
+        tasksMax: 16,
+        runtimeSeconds: 1,
+        tmpBytes: 32 * 1024 * 1024,
+      },
     });
+    expect(result.code).not.toBe(0);
+    await new Promise((resolvePromise) => setTimeout(resolvePromise, 2800));
+    expect(existsSync(join(options.workspace.path, 'escaped.txt'))).toBe(false);
+    expect(existsSync(join(options.workspace.path, 'parent-finished.txt'))).toBe(false);
+  });
 
-    it('allows a job to end itself without terminating the protected control process', async () => {
-      const control = spawn('/usr/bin/node', ['-e', 'setInterval(() => undefined, 1000)'], {
-        stdio: 'ignore',
-      });
-      if (control.pid === undefined) throw new Error('protected control process did not start');
-      const options = createFixture(`
+  it('allows a job to end itself without terminating the protected control process', async () => {
+    const control = spawn('/usr/bin/node', ['-e', 'setInterval(() => undefined, 1000)'], {
+      stdio: 'ignore',
+    });
+    if (control.pid === undefined) throw new Error('protected control process did not start');
+    const options = createFixture(`
 import fs from 'node:fs';
 let controlSignal;
 try {
@@ -187,41 +185,41 @@ try {
 fs.writeFileSync('/workspace/self-stop.json', JSON.stringify({ controlSignal, sandboxPid: process.pid }));
 process.kill(process.pid, 'SIGTERM');
 `);
-      try {
-        const result = await collect(options);
-        expect(result.code).not.toBe(0);
-        const attempt = JSON.parse(
-          readFileSync(join(options.workspace.path, 'self-stop.json'), 'utf8')
-        ) as { controlSignal: string; sandboxPid: number };
-        expect(attempt).toEqual({ controlSignal: 'ESRCH', sandboxPid: 2 });
-        expect(() => process.kill(control.pid ?? -1, 0)).not.toThrow();
-      } finally {
-        const exited = new Promise<void>((resolvePromise) =>
-          control.once('exit', () => resolvePromise())
-        );
-        control.kill('SIGTERM');
-        await Promise.race([
-          exited,
-          new Promise<void>((resolvePromise) => setTimeout(resolvePromise, 1000)),
-        ]);
-        if (control.exitCode === null) control.kill('SIGKILL');
-      }
-    });
+    try {
+      const result = await collect(options);
+      expect(result.code).not.toBe(0);
+      const attempt = JSON.parse(
+        readFileSync(join(options.workspace.path, 'self-stop.json'), 'utf8')
+      ) as { controlSignal: string; sandboxPid: number };
+      expect(attempt).toEqual({ controlSignal: 'ESRCH', sandboxPid: 2 });
+      expect(() => process.kill(control.pid ?? -1, 0)).not.toThrow();
+    } finally {
+      const exited = new Promise<void>((resolvePromise) =>
+        control.once('exit', () => resolvePromise())
+      );
+      control.kill('SIGTERM');
+      await Promise.race([
+        exited,
+        new Promise<void>((resolvePromise) => setTimeout(resolvePromise, 1000)),
+      ]);
+      if (control.exitCode === null) control.kill('SIGKILL');
+    }
+  });
 
-    it('reaches only the mounted inference relay through the trusted bridge', async () => {
-      const root = mkdtempSync(join(tmpdir(), 'b70-runner-bridge-'));
-      tempDirs.push(root);
-      const workspace = join(root, 'workspace');
-      const profileRoot = join(root, 'profile');
-      const agentRuntimeRoot = join(root, 'agent-runtime');
-      const inferenceSocketRoot = join(root, 'inference');
-      for (const directory of [workspace, profileRoot, agentRuntimeRoot, inferenceSocketRoot]) {
-        mkdirSync(directory, { mode: 0o700 });
-      }
-      const token = randomBytes(32).toString('hex');
-      writeFileSync(
-        join(agentRuntimeRoot, 'agent.mjs'),
-        `
+  it('reaches only the mounted inference relay through the trusted bridge', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'b70-runner-bridge-'));
+    tempDirs.push(root);
+    const workspace = join(root, 'workspace');
+    const profileRoot = join(root, 'profile');
+    const agentRuntimeRoot = join(root, 'agent-runtime');
+    const inferenceSocketRoot = join(root, 'inference');
+    for (const directory of [workspace, profileRoot, agentRuntimeRoot, inferenceSocketRoot]) {
+      mkdirSync(directory, { mode: 0o700 });
+    }
+    const token = randomBytes(32).toString('hex');
+    writeFileSync(
+      join(agentRuntimeRoot, 'agent.mjs'),
+      `
 import fs from 'node:fs';
 const response = await fetch('http://127.0.0.1:8081/v1/chat/completions', {
   method: 'POST',
@@ -230,47 +228,46 @@ const response = await fetch('http://127.0.0.1:8081/v1/chat/completions', {
 });
 fs.writeFileSync('/workspace/relay-result.json', JSON.stringify({ status: response.status, body: await response.text(), args: process.argv.slice(2) }));
 `
-      );
-      let authorization: string | undefined;
-      const relay = createHttpServer((request, response) => {
-        authorization = request.headers.authorization;
-        expect(request.url).toBe('/v1/chat/completions');
-        response.writeHead(200, { 'content-type': 'application/json' });
-        response.end('{"isolated":true}');
-      });
-      const relaySocket = join(inferenceSocketRoot, 'relay.sock');
-      await new Promise<void>((resolvePromise) => relay.listen(relaySocket, resolvePromise));
-      chmodSync(relaySocket, 0o666);
-      try {
-        const runId = randomBytes(12).toString('hex');
-        const result = await collect({
-          runId,
-          workspace: {
-            path: workspace,
-            revision: '0'.repeat(40),
-            runId,
-            branch: `agent/${runId}`,
-          },
-          runtimeRoot: join(import.meta.dirname, '../dist'),
-          runtimeExecutable: 'sandbox-entry.js',
-          runtimeNodeEntrypoint: true,
-          profileRoot,
-          agentRuntimeRoot,
-          agentExecutable: 'agent.mjs',
-          inferenceSocketRoot,
-          inferenceToken: token,
-          args: ['--mode', 'rpc'],
-        });
-        expect(result.code, result.stderr).toBe(0);
-        expect(JSON.parse(readFileSync(join(workspace, 'relay-result.json'), 'utf8'))).toEqual({
-          status: 200,
-          body: '{"isolated":true}',
-          args: ['--mode', 'rpc'],
-        });
-        expect(authorization).toBe(`Bearer ${token}`);
-      } finally {
-        await new Promise<void>((resolvePromise) => relay.close(() => resolvePromise()));
-      }
+    );
+    let authorization: string | undefined;
+    const relay = createHttpServer((request, response) => {
+      authorization = request.headers.authorization;
+      expect(request.url).toBe('/v1/chat/completions');
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end('{"isolated":true}');
     });
-  }
-);
+    const relaySocket = join(inferenceSocketRoot, 'relay.sock');
+    await new Promise<void>((resolvePromise) => relay.listen(relaySocket, resolvePromise));
+    chmodSync(relaySocket, 0o666);
+    try {
+      const runId = randomBytes(12).toString('hex');
+      const result = await collect({
+        runId,
+        workspace: {
+          path: workspace,
+          revision: '0'.repeat(40),
+          runId,
+          branch: `agent/${runId}`,
+        },
+        runtimeRoot: join(import.meta.dirname, '../dist'),
+        runtimeExecutable: 'sandbox-entry.js',
+        runtimeNodeEntrypoint: true,
+        profileRoot,
+        agentRuntimeRoot,
+        agentExecutable: 'agent.mjs',
+        inferenceSocketRoot,
+        inferenceToken: token,
+        args: ['--mode', 'rpc'],
+      });
+      expect(result.code, result.stderr).toBe(0);
+      expect(JSON.parse(readFileSync(join(workspace, 'relay-result.json'), 'utf8'))).toEqual({
+        status: 200,
+        body: '{"isolated":true}',
+        args: ['--mode', 'rpc'],
+      });
+      expect(authorization).toBe(`Bearer ${token}`);
+    } finally {
+      await new Promise<void>((resolvePromise) => relay.close(() => resolvePromise()));
+    }
+  });
+});

@@ -105,7 +105,8 @@ const staleNode = computed(
 const canStart = computed(() => props.cockpit.snapshot.value?.enabled === true);
 const point = ref<ArchitectureTarget['point']>();
 const screenPath = computed(() =>
-  map.value?.kind === 'curated' && current.value?.screen &&
+  map.value?.kind === 'curated' &&
+  current.value?.screen &&
   Object.keys(import.meta.glob('/public/workspace/*.png')).includes(
     `/public/workspace/observatory-${current.value.screen}.png`
   )

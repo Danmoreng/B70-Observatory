@@ -9,9 +9,14 @@ describe('state machine audit: durable transition contract', () => {
     const store = new AgentTaskStore(new DatabaseSync(':memory:'));
     try {
       const at = new Date('2026-11-07T12:00:00.000Z');
-      const run = store.acceptRun({ task: 'Audit transition validation' }, {
-        profileId: 'coding-default-v1', baseRevision: 'a'.repeat(40), now: at,
-      });
+      const run = store.acceptRun(
+        { task: 'Audit transition validation' },
+        {
+          profileId: 'coding-default-v1',
+          baseRevision: 'a'.repeat(40),
+          now: at,
+        }
+      );
       const owner = '11111111-1111-4111-8111-111111111111';
       store.markStarting(run, owner, at);
       store.updateRunStatus(run.runId, 'running', undefined, at, owner);

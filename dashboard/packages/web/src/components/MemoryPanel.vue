@@ -94,9 +94,9 @@ async function refreshStatus() {
   try {
     const result = await call({ operation: 'status' });
     if (!disposed) {
-      const changed=status.value?.embeddedImages !== result.status?.embeddedImages;
-      status.value=result.status;
-      if(changed && records.value.some(item=>item.image))await load();
+      const changed = status.value?.embeddedImages !== result.status?.embeddedImages;
+      status.value = result.status;
+      if (changed && records.value.some((item) => item.image)) await load();
     }
   } catch {
     /* foreground actions report connection errors */
@@ -451,18 +451,15 @@ function stateLabel(value: MemoryWrite['status']) {
         </p>
         <div class="memory-actions">
           <button v-if="item.kind !== 'episode'" class="quiet-button" @click="edit(item)">
-            {{ t('memory.edit') }}
-</button
+            {{ t('memory.edit') }}</button
           ><button
             v-if="item.status === 'proposed' && item.kind !== 'episode'"
             class="quiet-button"
             @click="confirm(item)"
           >
-            {{ t('memory.confirm') }}
-</button
+            {{ t('memory.confirm') }}</button
           ><button class="quiet-button" @click="showEvidence(item)">
-            {{ t('memory.evidence') }}
-</button
+            {{ t('memory.evidence') }}</button
           ><button class="quiet-button" @click="showHistory(item)">{{ t('memory.history') }}</button
           ><button class="quiet-button" @click="remove(item)">{{ t('memory.delete') }}</button>
         </div>

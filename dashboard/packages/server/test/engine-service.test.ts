@@ -15,8 +15,12 @@ describe('vLLM user service controller', () => {
     const result = await controller.runtimes();
     expect(result.text).toEqual({ state: 'inactive' });
     expect(result.image.state).toBe('active');
-    expect(result.image.uptimeSeconds).toBeGreaterThanOrEqual(Number((before - startMicros) / 1_000_000n));
-    expect(result.image.uptimeSeconds).toBeLessThanOrEqual(Number((nowMicros() - startMicros) / 1_000_000n));
+    expect(result.image.uptimeSeconds).toBeGreaterThanOrEqual(
+      Number((before - startMicros) / 1_000_000n)
+    );
+    expect(result.image.uptimeSeconds).toBeLessThanOrEqual(
+      Number((nowMicros() - startMicros) / 1_000_000n)
+    );
     const partial = createEngineServiceController(async () =>
       image.replace(String(startMicros), '0')
     );
@@ -36,13 +40,38 @@ describe('vLLM user service controller', () => {
     await controller.action('restart');
     await controller.action('disable');
     expect(calls).toEqual([
-      ['show', 'b70-qwen38-vllm.service', '--no-pager', '--property=LoadState,ActiveState,UnitFileState'],
-      ['show', 'b70-qwen38-vllm.service', '--no-pager', '--property=LoadState,ActiveState,UnitFileState'],
+      [
+        'show',
+        'b70-qwen38-vllm.service',
+        '--no-pager',
+        '--property=LoadState,ActiveState,UnitFileState',
+      ],
+      [
+        'show',
+        'b70-qwen38-vllm.service',
+        '--no-pager',
+        '--property=LoadState,ActiveState,UnitFileState',
+      ],
       ['restart', '--no-block', 'b70-qwen38-vllm.service'],
-      ['show', 'b70-qwen38-vllm.service', '--no-pager', '--property=LoadState,ActiveState,UnitFileState'],
-      ['show', 'b70-qwen38-vllm.service', '--no-pager', '--property=LoadState,ActiveState,UnitFileState'],
+      [
+        'show',
+        'b70-qwen38-vllm.service',
+        '--no-pager',
+        '--property=LoadState,ActiveState,UnitFileState',
+      ],
+      [
+        'show',
+        'b70-qwen38-vllm.service',
+        '--no-pager',
+        '--property=LoadState,ActiveState,UnitFileState',
+      ],
       ['disable', 'b70-qwen38-vllm.service'],
-      ['show', 'b70-qwen38-vllm.service', '--no-pager', '--property=LoadState,ActiveState,UnitFileState'],
+      [
+        'show',
+        'b70-qwen38-vllm.service',
+        '--no-pager',
+        '--property=LoadState,ActiveState,UnitFileState',
+      ],
     ]);
   });
 

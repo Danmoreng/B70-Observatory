@@ -51,7 +51,8 @@ export class RunnerEngineMode {
     return this.model
       ? {
           ...policy(this.mode),
-          imageTools: this.mode === 'hybrid' && (this.model !== QWEN4_XE_SERVE || this.xeServeVision),
+          imageTools:
+            this.mode === 'hybrid' && (this.model !== QWEN4_XE_SERVE || this.xeServeVision),
           ...(this.xeServeEnabled && this.xeServeVision ? { xeServeVision: true } : {}),
           model: this.model,
           models: TextRecipeSchema.options.filter(

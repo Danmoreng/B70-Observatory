@@ -64,7 +64,10 @@ function main(): void {
   const dryRun = process.argv.includes('--dry-run');
   if (!dryRun && process.getuid?.() !== 0) throw new Error('run this installer with sudo');
   const projectDir = safePath(argument('--project-dir') ?? '.', 'project directory');
-  const dataDirectory = safePath(argument('--data-dir') ?? `${projectDir}/data`, 'dashboard data directory');
+  const dataDirectory = safePath(
+    argument('--data-dir') ?? `${projectDir}/data`,
+    'dashboard data directory'
+  );
   const envFile = safePath(
     argument('--env-file') ?? `${projectDir}/data/observatory.env`,
     'env file'
