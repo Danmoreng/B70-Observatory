@@ -147,3 +147,19 @@ python3 scripts/install-text-recipes.py --qwen4 /path/to/checkpoint
 ```
 
 Select **Qwen4-35B-A3B · INT4 / MTP2** in Settings. It serves one request at a time with a 196,608-token context, INT4 experts on the B70 and the FP8 PLE tables in system memory. The native vision processor scales each image to at most 1,048,576 pixels. Pi receives images from task attachments and tool results through the same gateway as the other profiles.
+
+### Qwen4 with xe-serve
+
+The optional **Qwen4-35B-A3B · xe-serve / XeBit4 / MTP2 · Text** recipe uses a single Xe2 GPU and the published XeBit4 checkpoint, including the INT8 PLE table. The runner hides its image tools while this profile is selected. Studio can still use the image engine and restores the selected text recipe when returning to text.
+
+Build [xe-serve v0.4.2](https://github.com/SergiioB/xe-serve/releases/tag/v0.4.2) with `scripts/xe-serve-observatory.patch` applied in the xe-serve checkout. The patch supplies the tokenizer count and request gauges used when sizing Pi's context and draining the engine. With the built binary, its Xe2 kernels and the matching Level Zero runtime installed, register the local recipe while the runner is idle.
+
+```bash
+python3 scripts/install-text-recipes.py \
+  --xe-serve /path/to/xe-serve \
+  --xe-kernels /path/to/kernels \
+  --xe-library-dir /path/to/level-zero/lib \
+  --xe-checkpoint /path/to/Qwen4-35B-A3B-XeBit4
+```
+
+Use `--xe-context` for a different verified context length. Activate the dashboard and runner, then select the recipe in Settings. Its HTTP listener uses the shared loopback port 8081.

@@ -11,6 +11,7 @@ from tempfile import NamedTemporaryFile
 ROOT = Path(__file__).resolve().parents[1]
 INKLING = 'inkling2-mini-exl3-b70'
 QWEN = 'Qwen3.8-27B'
+XE_MODEL = 'Qwen4-35B-A3B-XeBit4'
 
 
 def write(path, text):
@@ -32,6 +33,11 @@ def main():
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument('--qwen4', type=Path, help='Local Qwen4-35B-A3B Intel INT4 / FP8 PLE checkpoint')
     group.add_argument('--inkling', type=Path, help='Built Intel B70 Inkling recipe checkout')
+    group.add_argument('--xe-serve', type=Path, help='Built xe-serve binary with Observatory endpoints')
+    parser.add_argument('--xe-checkpoint', type=Path)
+    parser.add_argument('--xe-kernels', type=Path)
+    parser.add_argument('--xe-library-dir', type=Path)
+    parser.add_argument('--xe-context', type=int, default=196608)
     parser.add_argument('--config-dir', type=Path, default=Path.home()/'.config/b70-observatory')
     args = parser.parse_args()
     envfile = args.config_dir/'runner.env'
@@ -45,6 +51,49 @@ def main():
     qwen = next(m for m in entries if m['id'] == QWEN)
     units = Path(os.environ.get('XDG_CONFIG_HOME',Path.home()/'.config'))/'systemd/user'
     units.mkdir(exist_ok=True,parents=True)
+    if args.xe_serve:
+        if not (args.xe_checkpoint and args.xe_kernels and args.xe_library_dir):
+            parser.error('--xe-serve requires --xe-checkpoint, --xe-kernels and --xe-library-dir')
+        if not 32768 <= args.xe_context <= 1048576:
+            parser.error('--xe-context must be between 32768 and 1048576 tokens')
+        binary, checkpoint, kernels, libs = (
+            path.resolve(strict=True) for path in
+            (args.xe_serve, args.xe_checkpoint, args.xe_kernels, args.xe_library_dir)
+        )
+        if not binary.is_file() or not os.access(binary, os.X_OK):
+            raise SystemExit(f'Not an executable xe-serve binary: {binary}')
+        index = json.loads((checkpoint/'model.safetensors.index.json').read_text())
+        for file in {'config.json', 'tokenizer.json', 'ngram_int8_row128.bin', *index['weight_map'].values()}:
+            if not (checkpoint/file).is_file():
+                raise SystemExit(f'Missing XeBit4 checkpoint artifact: {file}')
+        for file in (kernels/'qwen4_ops_bmg_g31.bin', kernels/'qwen4_moe_kernels_bmg_g31.bin', libs/'libze_loader.so.1'):
+            if not file.is_file():
+                raise SystemExit(f'Missing xe-serve runtime artifact: {file}')
+        source = next((entry for entry in entries if entry['id'] == 'Qwen4-35B-A3B'), None)
+        if env.get('B70_RUNNER_TEXT_RECIPES') != '1' or source is None:
+            raise SystemExit('Install the existing Qwen4 vLLM recipe before adding xe-serve.')
+        entry = copy.deepcopy(source)
+        entry.update(id=XE_MODEL, name='Qwen4-35B-A3B · xe-serve / XeBit4',
+                     contextWindow=args.xe_context, input=['text'])
+        entries[:] = [model for model in entries if model['id'] != XE_MODEL] + [entry]
+        conflicts = 'b70-inkling2-vllm.service b70-qwen38-vllm.service b70-qwen4-vllm.service diffusion-desk-comfyui.service'
+        write(units/'b70-qwen4-xe-serve.service', f"""[Unit]
+Description=Qwen4-35B-A3B XeBit4 on Arc Pro B70 via xe-serve
+After=network.target {conflicts}
+Conflicts={conflicts}
+
+[Service]
+Type=exec
+Environment={unit_path(f'LD_LIBRARY_PATH={libs}')}
+ExecStartPre={unit_path(ROOT/'text-engine/scripts/set-power-limit.py')}
+ExecStart=/usr/bin/bash {unit_path(ROOT/'scripts/serve-qwen4-xe.sh')} {unit_path(binary)} {unit_path(checkpoint)} {unit_path(kernels)} {args.xe_context}
+TimeoutStopSec=45
+""")
+        write(profile, json.dumps(models, indent=2, ensure_ascii=False)+'\n')
+        write(envfile, '\n'.join([line for line in lines if not line.startswith('B70_RUNNER_XE_SERVE=')]
+                                  + ['B70_RUNNER_XE_SERVE=1'])+'\n')
+        subprocess.run(['systemctl', '--user', 'daemon-reload'], check=True)
+        return
     if args.qwen4:
         checkpoint = args.qwen4.resolve(strict=True)
         index = json.loads((checkpoint/'model.safetensors.index.json').read_text())

@@ -5,7 +5,11 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import type { RunnerConfig } from '../runner/config.js';
-import type { InferenceRequestTelemetry } from '@observatory/contracts';
+import {
+  isQwen4TextRecipe,
+  QWEN4_XE_SERVE,
+  type InferenceRequestTelemetry,
+} from '@observatory/contracts';
 import { createInferenceFetch } from '../runner/inference-fetch.js';
 import { createEngineRecovery, ENGINE_RECOVERY_MS } from './model-recovery.js';
 import { createInferenceTransport } from '../gateway/inference-transport.js';
@@ -47,7 +51,11 @@ export async function createLocalModels(
     (model) => model.id === config.model
   );
   if (!source) throw new Error('Local model is missing from the approved profile.');
-  if (config.imageGenerationEnabled && !source.input?.includes('image'))
+  if (
+    config.imageGenerationEnabled &&
+    config.model !== QWEN4_XE_SERVE &&
+    !source.input?.includes('image')
+  )
     throw new Error('Image generation tools require a vision-capable approved model profile.');
   const model: Model<'openai-completions'> = {
     id: config.model,
@@ -63,10 +71,9 @@ export async function createLocalModels(
     contextWindow: source.contextWindow,
     maxTokens: source.maxTokens,
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    thinkingLevelMap:
-      config.model === 'Qwen4-35B-A3B'
-        ? { off: 'off', low: 'low', medium: 'high', high: 'high', xhigh: 'xhigh' }
-        : { off: 'none', low: 'low', medium: 'medium', high: 'high' },
+    thinkingLevelMap: isQwen4TextRecipe(config.model)
+      ? { off: 'off', low: 'low', medium: 'high', high: 'high', xhigh: 'xhigh' }
+      : { off: 'none', low: 'low', medium: 'medium', high: 'high' },
     compat: {
       supportsDeveloperRole: false,
       supportsStore: false,
@@ -77,7 +84,7 @@ export async function createLocalModels(
             thinkingFormat: 'openai' as const,
             thinkingTokenBudgetField: 'thinking_token_budget' as const,
           }
-        : config.model === 'Qwen4-35B-A3B'
+        : isQwen4TextRecipe(config.model)
           ? {
               thinkingFormat: 'chat-template' as const,
               chatTemplateKwargs: {

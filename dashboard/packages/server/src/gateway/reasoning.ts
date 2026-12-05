@@ -1,3 +1,5 @@
+import { isQwen4TextRecipe } from '@observatory/contracts';
+
 /**
  * Qwen's serving profile accepts low, medium and xhigh. Map the client spelling
  * high to xhigh across the native inference APIs. Other settings are left to
@@ -5,7 +7,7 @@
  */
 export function normalizeReasoningEffort(body: Record<string, unknown>, raw: Buffer): Buffer {
   if (body.model === 'inkling2-mini-exl3-b70') return raw;
-  const qwen4 = body.model === 'Qwen4-35B-A3B';
+  const qwen4 = isQwen4TextRecipe(body.model);
   const effortMap: Record<string, string> = qwen4
     ? { medium: 'high', minimal: 'low', max: 'xhigh' }
     : { high: 'xhigh' };

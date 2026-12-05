@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
+import { QWEN4_XE_SERVE } from '@observatory/contracts';
 import { RunnerEngineMode, policy } from '../../src/engine/mode.js';
 import { EngineModes } from '../../src/engine/mode-controller.js';
 import { GpuScheduler } from '../../src/engine/gpu-scheduler.js';
@@ -110,6 +111,28 @@ it('keeps the last verified recipe across a runner restart during a model switch
     interrupted.selectModel('Qwen3.8-27B');
     expect(open().model).toBe('Qwen3.8-27B');
     expect(open().pending).toBeUndefined();
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it('advertises the installed XeBit4 recipe and keeps its agent tools text-only in hybrid mode', () => {
+  const root = mkdtempSync(join(tmpdir(), 'b70-xe-recipe-'));
+  const file = join(root, 'mode.json');
+  try {
+    const disabled = new RunnerEngineMode(file, true, 'Qwen4-35B-A3B', true);
+    expect(disabled.status().models).not.toContain(QWEN4_XE_SERVE);
+    const enabled = new RunnerEngineMode(file, true, 'Qwen4-35B-A3B', true, true);
+    enabled.set('hybrid', false);
+    expect(enabled.status().models).toContain(QWEN4_XE_SERVE);
+    enabled.selectModel(QWEN4_XE_SERVE);
+    expect(enabled.status()).toMatchObject({
+      model: QWEN4_XE_SERVE,
+      agentsAllowed: true,
+      imageTools: false,
+    });
+    enabled.selectModel('Qwen4-35B-A3B');
+    expect(enabled.status().imageTools).toBe(true);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

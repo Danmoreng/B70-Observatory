@@ -1,4 +1,4 @@
-import { TextRecipeSchema, type TextRecipe } from '@observatory/contracts';
+import { QWEN4_XE_SERVE, TextRecipeSchema, type TextRecipe } from '@observatory/contracts';
 import { z } from 'zod';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -25,7 +25,8 @@ export class RunnerEngineMode {
     private readonly file: string,
     private readonly imageEnabled: boolean,
     defaultRecipe?: TextRecipe,
-    private readonly qwen4Enabled = false
+    private readonly qwen4Enabled = false,
+    private readonly xeServeEnabled = false
   ) {
     this.model = defaultRecipe;
     try {
@@ -48,9 +49,12 @@ export class RunnerEngineMode {
     return this.model
       ? {
           ...policy(this.mode),
+          imageTools: this.mode === 'hybrid' && this.model !== QWEN4_XE_SERVE,
           model: this.model,
           models: TextRecipeSchema.options.filter(
-            (id) => id !== 'Qwen4-35B-A3B' || this.qwen4Enabled
+            (id) =>
+              (id !== 'Qwen4-35B-A3B' || this.qwen4Enabled) &&
+              (id !== QWEN4_XE_SERVE || this.xeServeEnabled)
           ),
         }
       : policy(this.mode);

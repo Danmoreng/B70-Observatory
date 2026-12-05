@@ -1,4 +1,5 @@
 import type { EngineModes } from '../engine/mode-controller.js';
+import { isQwen4TextRecipe } from '@observatory/contracts';
 import type {
   FastifyError,
   FastifyInstance,
@@ -305,7 +306,7 @@ export function registerGateway(app: FastifyInstance, options: GatewayOptions): 
             );
             if (
               route.url === CHAT_COMPLETIONS_ENDPOINT &&
-              body.model === 'Qwen4-35B-A3B' &&
+              isQwen4TextRecipe(body.model) &&
               body.max_tokens === 1 &&
               raw.length >= 100_000 &&
               requestOrigin(request.headers) === 'pi'

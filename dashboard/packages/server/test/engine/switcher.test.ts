@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { createGpuSwitch } from '../../src/engine/switcher.js';
 
 afterEach(() => vi.useRealTimers());
-function fixture() {
+function fixture(metricsPrefix = 'vllm') {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-11-15T11:00:00+01:00'));
   const commands: string[][] = [],
@@ -29,7 +29,7 @@ function fixture() {
       const target = new URL(String(url));
       if (target.pathname === '/metrics')
         return new Response(
-          `vllm:num_requests_running{model="fixture"} ${state.textRequests}\nvllm:num_requests_waiting{model="fixture"} 0\n`
+          `${metricsPrefix}:num_requests_running{model="fixture"} ${state.textRequests}\n${metricsPrefix}:num_requests_waiting{model="fixture"} 0\n`
         );
       if (target.pathname === '/health') return new Response('ok');
       if (!state.image) throw new Error('Image engine offline.');
@@ -63,12 +63,18 @@ it('refuses a second independent image-engine owner before changing either servi
   await expect(f.engines.image()).rejects.toThrow('exclusive image-engine ownership');
   expect(f.commands.every((c) => c[0] === 'show')).toBe(true);
 });
-it('does not stop text requests that bypass the shared admission queue', async () => {
-  const f = fixture();
-  f.state.textRequests = 1;
-  await expect(f.engines.image()).rejects.toThrow('running or untracked');
-  expect(f.commands.every((c) => c[0] === 'show')).toBe(true);
-});
+it.each(['vllm', 'xe_serve'])(
+  'uses %s engine counters to protect direct text requests',
+  async (metricsPrefix) => {
+    const f = fixture(metricsPrefix);
+    f.state.textRequests = 1;
+    await expect(f.engines.image()).rejects.toThrow('running or untracked');
+    expect(f.commands.every((c) => c[0] === 'show')).toBe(true);
+    f.state.textRequests = 0;
+    await f.engines.image();
+    expect(f.state.image).toBe(true);
+  }
+);
 it('refuses to stop a busy image engine during restoration', async () => {
   const f = fixture();
   f.state.image = true;

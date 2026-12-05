@@ -1,0 +1,77 @@
+diff --git a/src/http_server.cpp b/src/http_server.cpp
+index 4841541..f17a711 100644
+--- a/src/http_server.cpp
++++ b/src/http_server.cpp
+@@ -1046,6 +1046,7 @@ int run_openai_http_server(
+     std::mutex conn_mu;
+     std::condition_variable drain_cv;
+     int active_conns = 0;
++    std::atomic<int> generation_requests{0};
+ 
+     auto handle_client = [&](int cfd) {
+         struct ConnGuard {
+@@ -1106,13 +1107,28 @@ int run_openai_http_server(
+                 long long created = (long long)std::time(nullptr);
+                 std::string body = "{\"object\":\"list\",\"data\":[{\"id\":" + json_escape(cfg.model_id) +
+                                    ",\"object\":\"model\",\"created\":" + std::to_string(created) +
+-                                   ",\"owned_by\":\"xe-serve\"}]}";
++                                   ",\"owned_by\":\"xe-serve\",\"max_model_len\":" + std::to_string(cfg.max_seq) + "}]}";
+                 send_http_json(cfd, 200, "OK", body, cfg.cors_origin);
+                 return;
+             }
+ 
+-            if (req.method == "POST" && (req.path == "/v1/chat/completions" || req.path == "/v1/completions")) {
+-                bool is_chat = (req.path == "/v1/chat/completions");
++            if (req.method == "GET" && req.path == "/metrics") {
++                const std::string body = "# TYPE xe_serve:num_requests_running gauge\n"
++                    "xe_serve:num_requests_running " + std::to_string(generation_requests.load()) +
++                    "\n# TYPE xe_serve:num_requests_waiting gauge\nxe_serve:num_requests_waiting 0\n";
++                send_str(cfd, "HTTP/1.1 200 OK\r\nContent-Type: text/plain; version=0.0.4\r\nContent-Length: " +
++                         std::to_string(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
++                return;
++            }
++
++            if (req.method == "POST" && (req.path == "/v1/chat/completions" || req.path == "/v1/completions" || req.path == "/tokenize")) {
++                const bool tokenize = req.path == "/tokenize";
++                // Include every admitted generation until its response finishes, even during queue waits.
++                struct RequestGuard {
++                    std::atomic<int>* count;
++                    explicit RequestGuard(std::atomic<int>* count) : count(count) { if (count) ++*count; }
++                    ~RequestGuard() { if (count) --*count; }
++                } generation_guard(tokenize ? nullptr : &generation_requests);
+                 JsonVal jbody;
+                 try {
+                     jbody = JsonParser::parse(req.body);
+@@ -1121,6 +1137,7 @@ int run_openai_http_server(
+                     send_http_error(cfd, 400, "Bad Request", std::string("Invalid JSON: ") + e.what(), cfg.cors_origin);
+                     return;
+                 }
++                const bool is_chat = req.path == "/v1/chat/completions" || (tokenize && jbody.has("messages"));
+ 
+                 bool stream = jbody.has("stream") && jbody.at("stream").as_bool(false);
+                 bool include_usage = false;
+@@ -1131,6 +1148,8 @@ int run_openai_http_server(
+ 
+                 ChatTemplateOptions chat_opt;
+                 chat_opt.add_generation_prompt = true;
++                if (tokenize && jbody.has("add_generation_prompt"))
++                    chat_opt.add_generation_prompt = jbody.at("add_generation_prompt").as_bool(true);
+                 parse_thinking_options(jbody, cfg.default_thinking, chat_opt);
+                 if (is_chat && jbody.has("functions") && jbody.at("functions").type == JsonVal::Array && !jbody.at("functions").arr.empty()) {
+                     send_http_error(cfd, 400, "Bad Request",
+@@ -1209,7 +1228,14 @@ int run_openai_http_server(
+                         send_http_error(cfd, 400, "Bad Request", "Missing 'prompt' string", cfg.cors_origin);
+                         return;
+                     }
+-                    greq.prompt_ids = tok.encode(jbody.at("prompt").as_str(), /*add_bos=*/false);
++                    const bool add_bos = tokenize && jbody.has("add_special_tokens") && jbody.at("add_special_tokens").as_bool(false);
++                    greq.prompt_ids = tok.encode(jbody.at("prompt").as_str(), add_bos);
++                }
++                if (tokenize) {
++                    const auto body = "{\"count\":" + std::to_string(greq.prompt_ids.size()) +
++                        ",\"max_model_len\":" + std::to_string(cfg.max_seq) + "}";
++                    send_http_json(cfd, 200, "OK", body, cfg.cors_origin);
++                    return;
+                 }
+                 if (greq.prompt_ids.empty()) {
+                     send_http_error(cfd, 400, "Bad Request", "Prompt encoded to 0 tokens", cfg.cors_origin);

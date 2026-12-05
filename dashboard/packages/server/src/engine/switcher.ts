@@ -3,7 +3,7 @@ import { promisify } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { berlinMinutes } from '../durable/working-hours.js';
 import { TextEngineUnchanged } from './gpu-scheduler.js';
-import { type TextRecipe } from '@observatory/contracts';
+import { QWEN4_XE_SERVE, type TextRecipe } from '@observatory/contracts';
 import { z } from 'zod';
 
 const MemorySnapshot = z.object({
@@ -14,6 +14,7 @@ const MemorySnapshot = z.object({
 const exec = promisify(execFile);
 export const textUnits: Record<TextRecipe, string> = {
   'Qwen4-35B-A3B': 'b70-qwen4-vllm.service',
+  [QWEN4_XE_SERVE]: 'b70-qwen4-xe-serve.service',
   'Qwen3.8-27B': 'b70-qwen38-vllm.service',
   'inkling2-mini-exl3-b70': 'b70-inkling2-vllm.service',
 };
@@ -96,7 +97,7 @@ export function createGpuSwitch(
         const metrics = await (await get(textOrigin, '/metrics')).text();
         const counters = [
           ...metrics.matchAll(
-            /^vllm:num_requests_(running|waiting)(?:\{[^\n]*\})?\s+([\d.eE+-]+)/gm
+            /^(?:vllm|xe_serve):num_requests_(running|waiting)(?:\{[^\n]*\})?\s+([\d.eE+-]+)/gm
           ),
         ];
         const names = new Set(counters.map((m) => m[1]));

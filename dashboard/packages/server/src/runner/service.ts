@@ -406,7 +406,8 @@ export class IsolatedAgentService implements AgentController {
       join(dirname(config.stateRoot), 'engine-mode.json'),
       config.imageGenerationEnabled === true,
       config.textRecipesEnabled ? TextRecipeSchema.parse(config.model) : undefined,
-      config.qwen4Enabled
+      config.qwen4Enabled,
+      config.xeServeEnabled
     );
     if (this.enginePolicy.model) config.model = this.enginePolicy.model;
     this.countInputTokens = createInputTokenCounter(config);

@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 
 UNITS = {
     "Qwen4-35B-A3B": "b70-qwen4-vllm.service",
+    "Qwen4-35B-A3B-XeBit4": "b70-qwen4-xe-serve.service",
     "inkling2-mini-exl3-b70": "b70-inkling2-vllm.service",
     "Qwen3.8-27B": "b70-qwen38-vllm.service",
 }
