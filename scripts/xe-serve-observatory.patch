@@ -1,16 +1,314 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 3947a15..fdcbe60 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -15,6 +15,7 @@ add_executable(xe-serve
+     src/qwen3_hybrid_model.cpp
+     src/qwen3_dflash2.cpp
+     src/qwen4_model.cpp
++    src/qwen4_vision.cpp
+     src/qwen4_dflash2.cpp
+     src/inkling2_model.cpp
+     src/inkling2_dspark.cpp
+diff --git a/kernels/build_all.sh b/kernels/build_all.sh
+index 8895be9..5cc4b38 100755
+--- a/kernels/build_all.sh
++++ b/kernels/build_all.sh
+@@ -69,6 +69,9 @@ TARGETS = [
+     ("qwen4_ops", "qwen4_ops.cl",
+      "-cl-std=CL3.0 -cl-fp32-correctly-rounded-divide-sqrt -cl-intel-256-GRF-per-thread",
+      92, True, None),
++    ("qwen4_vision_rope", "qwen4_vision_rope.cl",
++     "-cl-std=CL3.0 -cl-fp32-correctly-rounded-divide-sqrt -cl-intel-256-GRF-per-thread",
++     3, True, None),
+     ("qwen4_ops_decode128", "qwen4_ops.cl",
+      "-cl-std=CL3.0 -cl-fp32-correctly-rounded-divide-sqrt",
+      92, False, (
+diff --git a/kernels/qwen4_vision_rope.cl b/kernels/qwen4_vision_rope.cl
+new file mode 100644
+index 0000000..6df9671
+--- /dev/null
++++ b/kernels/qwen4_vision_rope.cl
+@@ -0,0 +1,231 @@
++#pragma OPENCL FP_CONTRACT OFF
++// Qwen3.5 / Qwen3.8 Hybrid GDN + Full-Attention OpenCL Kernels (ADR-006)
++// Target: Intel Arc Pro B50/B60 (bmg_g21), B65/B70 (bmg_g31), portable SPIR-V
++
++inline float bf16_to_f32(ushort b) {
++    return as_float(((uint)b) << 16);
++}
++inline ushort f32_to_bf16(float f) {
++    uint u = as_uint(f);
++    uint lsb = (u >> 16) & 1u;
++    return (ushort)((u + 0x7FFFu + lsb) >> 16);
++}
++
++
++// The Qwen4 multimodal variants keep logical KV slots separate from rotary coordinates.
++
++__attribute__((intel_reqd_sub_group_size(16)))
++kernel void qwen4_qkv_gate_norm_mrope_store_bf16(
++    global const ushort* restrict qkv_gate_in, // [M, Hq*512 + 2*Hkv*256]
++    global const int*    restrict positions,   // [M]
++    global const float*  restrict inv_freq,    // [32] (rotary_dim/2 = 32)
++    global const ushort* restrict q_norm_w,    // [256] (1+w)
++    global const ushort* restrict k_norm_w,    // [256] (1+w)
++    global ushort*       restrict q_out,       // [M, Hq, 256]
++    global ushort*       restrict gate_out,    // [M, Hq, 256]
++    global ushort*       restrict k_cache,     // [max_seq, Hkv, 256]
++    global ushort*       restrict v_cache,     // [max_seq, Hkv, 256]
++    const int Hq,
++    const int Hkv,
++    const float eps,
++    global const int* restrict mrope // [max_seq, 3]
++) {
++    int h    = (int)get_group_id(0);
++    int m    = (int)get_group_id(1);
++    int lid  = (int)get_local_id(0); // 0..127
++    int sg   = lid >> 4;
++    int lane = lid & 15;
++    local float sg_sq[8];
++
++    int pos = positions[m];
++    long row_stride = (long)Hq * 512 + (long)2 * Hkv * 256;
++    global const ushort* row = qkv_gate_in + (long)m * row_stride;
++
++    int is_q = (h < Hq);
++    int hk   = h - Hq;
++    global const ushort* src = is_q ? (row + (long)h * 512)
++                                    : (row + (long)Hq * 512 + (long)hk * 256);
++
++    // Pair elements cleanly:
++    //   lid < 32: rotary pair (lid, lid + 32) -> covers dims 0..63!
++    //   lid >= 32: pass-through pair (64 + (lid-32)*2, 64 + (lid-32)*2 + 1) -> covers dims 64..255!
++    int idx0 = (lid < 32) ? lid : (64 + (lid - 32) * 2);
++    int idx1 = (lid < 32) ? (lid + 32) : (idx0 + 1);
++
++    float x0 = bf16_to_f32(src[idx0]);
++    float x1 = bf16_to_f32(src[idx1]);
++
++    // (1+w) GemmaRMSNorm over all 256 dims
++    float sq = sub_group_reduce_add(fma(x0, x0, x1 * x1));
++    if (lane == 0) sg_sq[sg] = sq;
++    barrier(CLK_LOCAL_MEM_FENCE);
++    if (sg == 0) {
++        float t = (lane < 8) ? sg_sq[lane] : 0.0f;
++        t = sub_group_reduce_add(t);
++        if (lane == 0) sg_sq[0] = rsqrt(t / 256.0f + eps);
++    }
++    barrier(CLK_LOCAL_MEM_FENCE);
++    float inv_r = sg_sq[0];
++
++    global const ushort* nw = is_q ? q_norm_w : k_norm_w;
++    x0 = bf16_to_f32(f32_to_bf16(x0 * inv_r * (1.0f + bf16_to_f32(nw[idx0]))));
++    x1 = bf16_to_f32(f32_to_bf16(x1 * inv_r * (1.0f + bf16_to_f32(nw[idx1]))));
++
++    float y0 = x0, y1 = x1;
++    if (lid < 32) {
++        // Qwen4 uses interleaved [11,11,10]. Indexed by logical token slot.
++        int rope_pos = mrope[(long)pos * 3 + lid % 3];
++        float angle = (float)rope_pos * inv_freq[lid];
++        float cs = cos(angle);
++        float sn = sin(angle);
++        y0 = fma(x0, cs, -x1 * sn);
++        y1 = fma(x1, cs,  x0 * sn);
++    }
++
++    if (is_q) {
++        global ushort* qd = q_out + ((long)m * Hq + h) * 256;
++        qd[idx0] = f32_to_bf16(y0);
++        qd[idx1] = f32_to_bf16(y1);
++        global const ushort* gs = row + (long)h * 512 + 256;
++        global ushort* gd = gate_out + ((long)m * Hq + h) * 256;
++        gd[idx0] = gs[idx0];
++        gd[idx1] = gs[idx1];
++    } else {
++        long kv_off = ((long)pos * Hkv + hk) * 256;
++        k_cache[kv_off + idx0] = f32_to_bf16(y0);
++        k_cache[kv_off + idx1] = f32_to_bf16(y1);
++        global const ushort* vs = row + (long)Hq * 512 + (long)(Hkv + hk) * 256;
++        v_cache[kv_off + idx0] = vs[idx0];
++        v_cache[kv_off + idx1] = vs[idx1];
++    }
++}
++
++__attribute__((intel_reqd_sub_group_size(16)))
++kernel void qwen4_qsa_indexer_qk_mrope_bf16(
++    global const ushort* restrict iqk_in,    // [M, 640] (4*128 Q + 128 K)
++    global const int*    restrict positions, // [M]
++    global const float*  restrict inv_freq,  // [32]
++    global const ushort* restrict q_ln_w,    // [128] (1+w)
++    global ushort*       restrict iq_out,    // [M, 4, 128]
++    global ushort*       restrict raw_k_ring,// [64, 128]
++    const int M,
++    const float eps,
++    global const int* restrict mrope // [max_seq,3]
++) {
++    int h    = (int)get_group_id(0); // 0..3 = iq, 4 = raw ik ring store
++    int m    = (int)get_group_id(1);
++    int lid  = (int)get_local_id(0); // 0..63
++    int sg   = lid >> 4;
++    int lane = lid & 15;
++    local float sg_sq[4];
++
++    int pos = positions[m];
++    global const ushort* src = iqk_in + (long)m * 640 + (long)h * 128;
++
++    if (h == 4) {
++        if (m < M - 64) return;
++        global ushort* dst = raw_k_ring + (long)(pos & 63) * 128;
++        dst[2 * lid + 0] = src[2 * lid + 0];
++        dst[2 * lid + 1] = src[2 * lid + 1];
++        return;
++    }
++
++    int idx0 = (lid < 32) ? lid : (64 + (lid - 32) * 2);
++    int idx1 = (lid < 32) ? (lid + 32) : (idx0 + 1);
++    float x0 = bf16_to_f32(src[idx0]);
++    float x1 = bf16_to_f32(src[idx1]);
++
++    float sq = sub_group_reduce_add(fma(x0, x0, x1 * x1));
++    if (lane == 0) sg_sq[sg] = sq;
++    barrier(CLK_LOCAL_MEM_FENCE);
++    if (sg == 0) {
++        float t = (lane < 4) ? sg_sq[lane] : 0.0f;
++        t = sub_group_reduce_add(t);
++        if (lane == 0) sg_sq[0] = rsqrt(t / 128.0f + eps);
++    }
++    barrier(CLK_LOCAL_MEM_FENCE);
++    float inv_r = sg_sq[0];
++
++    x0 = bf16_to_f32(f32_to_bf16(x0 * inv_r * (1.0f + bf16_to_f32(q_ln_w[idx0]))));
++    x1 = bf16_to_f32(f32_to_bf16(x1 * inv_r * (1.0f + bf16_to_f32(q_ln_w[idx1]))));
++
++    float y0 = x0, y1 = x1;
++    if (lid < 32) {
++        int rope_pos = mrope[(long)pos * 3 + lid % 3];
++        float angle = (float)rope_pos * inv_freq[lid];
++        float cs = cos(angle);
++        float sn = sin(angle);
++        y0 = fma(x0, cs, -x1 * sn);
++        y1 = fma(x1, cs,  x0 * sn);
++    }
++    global ushort* dst = iq_out + ((long)m * 4 + h) * 128;
++    dst[idx0] = f32_to_bf16(y0);
++    dst[idx1] = f32_to_bf16(y1);
++}
++
++__attribute__((intel_reqd_sub_group_size(16)))
++kernel void qwen4_qsa_indexer_pool_mrope_bf16(
++    global const ushort* restrict iqk_in,    // [M, 640]
++    global const ushort* restrict raw_k_ring,// [64, 128]
++    global const float*  restrict inv_freq,  // [32]
++    global const ushort* restrict k_ln_w,    // [128] (1+w)
++    global ushort*       restrict k_pool,    // [max_groups, 128]
++    global const int*    restrict positions, // [M]
++    const int M,
++    const float eps,
++    global const int* restrict mrope // [max_seq,3]
++) {
++    int pos0    = positions[0];
++    int g_start = pos0 >> 2;
++    int g_end   = (pos0 + M) >> 2;
++    int g       = g_start + (int)get_group_id(0);
++    if (g >= g_end) return;
++    int lid  = (int)get_local_id(0); // 0..63
++    int sg   = lid >> 4;
++    int lane = lid & 15;
++    local float sg_sq[4];
++
++    int idx0 = (lid < 32) ? lid : (64 + (lid - 32) * 2);
++    int idx1 = (lid < 32) ? (lid + 32) : (idx0 + 1);
++
++    float m0 = 0.0f, m1 = 0.0f;
++    int base_p = g * 4;
++    for (int k = 0; k < 4; ++k) {
++        int p = base_p + k;
++        global const ushort* src = (p >= pos0)
++            ? (iqk_in + (long)(p - pos0) * 640 + 512)
++            : (raw_k_ring + (long)(p & 63) * 128);
++        m0 += bf16_to_f32(src[idx0]);
++        m1 += bf16_to_f32(src[idx1]);
++    }
++    float x0 = bf16_to_f32(f32_to_bf16(m0 * 0.25f));
++    float x1 = bf16_to_f32(f32_to_bf16(m1 * 0.25f));
++
++    float sq = sub_group_reduce_add(fma(x0, x0, x1 * x1));
++    if (lane == 0) sg_sq[sg] = sq;
++    barrier(CLK_LOCAL_MEM_FENCE);
++    if (sg == 0) {
++        float t = (lane < 4) ? sg_sq[lane] : 0.0f;
++        t = sub_group_reduce_add(t);
++        if (lane == 0) sg_sq[0] = rsqrt(t / 128.0f + eps);
++    }
++    barrier(CLK_LOCAL_MEM_FENCE);
++    float inv_r = sg_sq[0];
++
++    x0 = bf16_to_f32(f32_to_bf16(x0 * inv_r * (1.0f + bf16_to_f32(k_ln_w[idx0]))));
++    x1 = bf16_to_f32(f32_to_bf16(x1 * inv_r * (1.0f + bf16_to_f32(k_ln_w[idx1]))));
++
++    float y0 = x0, y1 = x1;
++    if (lid < 32) {
++        // Rotate at the first group's token, including groups across chunks.
++        int rope_pos = mrope[(long)base_p * 3 + lid % 3];
++        float angle = (float)rope_pos * inv_freq[lid];
++        float cs = cos(angle);
++        float sn = sin(angle);
++        y0 = fma(x0, cs, -x1 * sn);
++        y1 = fma(x1, cs,  x0 * sn);
++    }
++    global ushort* dst = k_pool + (long)g * 128;
++    dst[idx0] = f32_to_bf16(y0);
++    dst[idx1] = f32_to_bf16(y1);
++}
 diff --git a/src/http_server.cpp b/src/http_server.cpp
-index 4841541..f17a711 100644
+index 4841541..95f1b15 100644
 --- a/src/http_server.cpp
 +++ b/src/http_server.cpp
-@@ -1046,6 +1046,7 @@ int run_openai_http_server(
+@@ -757,9 +757,9 @@ std::string format_tool_call_json(const ParsedToolCall& tc, bool include_index)
+     return out;
+ }
+
+-// Message content -> text. On failure returns false with a client-facing reason (this server is
+-// text-only: a media part must not be dropped silently and answered as if it never existed).
+-bool extract_message_content(const JsonVal& content_val, std::string& out, std::string& err) {
++bool extract_message_content(const JsonVal& content_val, ChatMessage& message, std::string& err,
++                             std::vector<std::string>* image_urls) {
++    auto& out = message.content;
+     if (content_val.type == JsonVal::String) {
+         out = content_val.str;
+         return true;
+@@ -773,6 +773,21 @@ bool extract_message_content(const JsonVal& content_val, std::string& out, std::
+             if (part.type == JsonVal::Object) {
+                 if (part.has("type") && part.at("type").type == JsonVal::String) {
+                     const std::string& ty = part.at("type").str;
++                    if (ty == "image_url" && image_urls) {
++                        if (!part.has("image_url") || part.at("image_url").type != JsonVal::Object ||
++                            !part.at("image_url").has("url") ||
++                            part.at("image_url").at("url").type != JsonVal::String) {
++                            err = "image_url must contain a string URL";
++                            return false;
++                        }
++                        if (image_urls->size() >= 32) {
++                            err = "Image limit for this request is 32";
++                            return false;
++                        }
++                        message.image_parts.emplace_back(out.size(), image_urls->size());
++                        image_urls->push_back(part.at("image_url").at("url").str);
++                        continue;
++                    }
+                     if (ty != "text" && ty != "refusal") {
+                         err = "Chat content part type '" + ty.substr(0, 32) + "' is not supported (this server is text only)";
+                         return false;
+@@ -1046,6 +1061,7 @@ int run_openai_http_server(
      std::mutex conn_mu;
      std::condition_variable drain_cv;
      int active_conns = 0;
 +    std::atomic<int> generation_requests{0};
- 
+
      auto handle_client = [&](int cfd) {
          struct ConnGuard {
-@@ -1106,13 +1107,28 @@ int run_openai_http_server(
+@@ -1106,13 +1122,28 @@ int run_openai_http_server(
                  long long created = (long long)std::time(nullptr);
                  std::string body = "{\"object\":\"list\",\"data\":[{\"id\":" + json_escape(cfg.model_id) +
                                     ",\"object\":\"model\",\"created\":" + std::to_string(created) +
@@ -19,7 +317,7 @@ index 4841541..f17a711 100644
                  send_http_json(cfd, 200, "OK", body, cfg.cors_origin);
                  return;
              }
- 
+
 -            if (req.method == "POST" && (req.path == "/v1/chat/completions" || req.path == "/v1/completions")) {
 -                bool is_chat = (req.path == "/v1/chat/completions");
 +            if (req.method == "GET" && req.path == "/metrics") {
@@ -42,16 +340,16 @@ index 4841541..f17a711 100644
                  JsonVal jbody;
                  try {
                      jbody = JsonParser::parse(req.body);
-@@ -1121,6 +1137,7 @@ int run_openai_http_server(
+@@ -1121,6 +1152,7 @@ int run_openai_http_server(
                      send_http_error(cfd, 400, "Bad Request", std::string("Invalid JSON: ") + e.what(), cfg.cors_origin);
                      return;
                  }
 +                const bool is_chat = req.path == "/v1/chat/completions" || (tokenize && jbody.has("messages"));
- 
+
                  bool stream = jbody.has("stream") && jbody.at("stream").as_bool(false);
                  bool include_usage = false;
-@@ -1131,6 +1148,8 @@ int run_openai_http_server(
- 
+@@ -1131,6 +1163,8 @@ int run_openai_http_server(
+
                  ChatTemplateOptions chat_opt;
                  chat_opt.add_generation_prompt = true;
 +                if (tokenize && jbody.has("add_generation_prompt"))
@@ -59,7 +357,47 @@ index 4841541..f17a711 100644
                  parse_thinking_options(jbody, cfg.default_thinking, chat_opt);
                  if (is_chat && jbody.has("functions") && jbody.at("functions").type == JsonVal::Array && !jbody.at("functions").arr.empty()) {
                      send_http_error(cfd, 400, "Bad Request",
-@@ -1209,7 +1228,14 @@ int run_openai_http_server(
+@@ -1155,6 +1189,7 @@ int run_openai_http_server(
+                         return;
+                     }
+                     std::vector<ChatMessage> msgs;
++                    std::vector<std::string> image_urls;
+                     const auto& jmsgs = jbody.at("messages");
+                     for (size_t mi = 0; mi < jmsgs.arr.size(); ++mi) {
+                         const auto& jm = jmsgs.arr[mi];
+@@ -1174,7 +1209,8 @@ int run_openai_http_server(
+                         }
+                         if (jm.has("content")) {
+                             std::string cerr;
+-                            if (!extract_message_content(jm.at("content"), m.content, cerr)) {
++                            if (!extract_message_content(jm.at("content"), m, cerr,
++                                                         cfg.vision_socket.empty() ? nullptr : &image_urls)) {
+                                 send_http_error(cfd, 400, "Bad Request",
+                                     "messages[" + std::to_string(mi) + "]." + cerr, cfg.cors_origin);
+                                 return;
+@@ -1203,13 +1239,35 @@ int run_openai_http_server(
+                         }
+                         msgs.push_back(std::move(m));
+                     }
+-                    greq.prompt_ids = tok.encode_chat(cfg.model_family, msgs, chat_opt);
++                    std::vector<size_t> image_order;
++                    greq.prompt_ids = tok.encode_chat(cfg.model_family, msgs, chat_opt, &image_order);
++                    if (!image_urls.empty()) {
++                        try {
++                            std::vector<xe2::Qwen4Image> images;
++                            images.reserve(image_urls.size());
++                            if (image_order.size() != image_urls.size())
++                                throw std::runtime_error("The chat template did not retain all image parts");
++                            for (const auto index : image_order)
++                                images.push_back(xe2::encode_qwen4_image(cfg.vision_socket, image_urls.at(index)));
++                            greq.vision = xe2::expand_qwen4_images(greq.prompt_ids, std::move(images), cfg.max_seq);
++                        } catch (const std::exception& e) {
++                            send_http_error(cfd, 400, "Bad Request", e.what(), cfg.cors_origin);
++                            return;
++                        }
++                    }
+                 } else {
+                     if (!jbody.has("prompt") || jbody.at("prompt").type != JsonVal::String) {
                          send_http_error(cfd, 400, "Bad Request", "Missing 'prompt' string", cfg.cors_origin);
                          return;
                      }
@@ -75,3 +413,888 @@ index 4841541..f17a711 100644
                  }
                  if (greq.prompt_ids.empty()) {
                      send_http_error(cfd, 400, "Bad Request", "Prompt encoded to 0 tokens", cfg.cors_origin);
+diff --git a/src/http_server.hpp b/src/http_server.hpp
+index 01e81a6..8e887a2 100644
+--- a/src/http_server.hpp
++++ b/src/http_server.hpp
+@@ -1,6 +1,7 @@
+ #pragma once
+ #include "sampler.hpp"
+ #include "tokenizer.hpp"
++#include "qwen4_vision.hpp"
+
+ #include <cstdint>
+ #include <functional>
+@@ -9,6 +10,7 @@
+
+ struct GenerateRequest {
+     std::vector<int32_t> prompt_ids;
++    xe2::Qwen4VisionPrompt vision;
+     int max_tokens = 512;
+     xe2::SamplingParams sampling;
+     std::vector<std::string> stop_strings;
+@@ -45,6 +47,7 @@ struct HttpServerConfig {
+     double vram_gib = 0.0;
+     int max_seq = 4096;
+     int max_concurrent = 1;
++    std::string vision_socket;
+     xe2::SamplingParams default_sampling;
+     bool default_thinking = true;
+ };
+diff --git a/src/main.cpp b/src/main.cpp
+index 8562ed8..16fc0a2 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -2059,13 +2059,14 @@ static int run_qwen4_session(EngineT& engine,
+                              const std::string& dump_logits_path,
+                              const SessionIO& io = {},
+                              xe2::Q4PrefixCache* prefix_cache = nullptr,
+-                             xe2::Q4LiveSlotState* live_state = nullptr) {
++                             xe2::Q4LiveSlotState* live_state = nullptr,
++                             const std::vector<xe2::Qwen4ImageKey>& image_keys = {}) {
+     const bool use_mtp_early = (mtp_k > 0 && engine.cfg_.has_mtp);
+     int cached_tokens = 0;
+     const bool pc_on = (prefix_cache != nullptr && prefix_cache->enabled() && dump_logits_path.empty());
+     if (pc_on) {
+-        int live_len = live_state ? live_state->match_strict_prefix(prompt, use_mtp_early, false) : 0;
+-        auto snap = prefix_cache->find_best(prompt, use_mtp_early, false);
++        int live_len = live_state ? live_state->match_strict_prefix(prompt, use_mtp_early, false, image_keys) : 0;
++        auto snap = prefix_cache->find_best(prompt, use_mtp_early, false, image_keys);
+         int snap_len = snap ? (int)snap->tokens.size() : 0;
+         if (live_len >= snap_len && live_len > 0) {
+             cached_tokens = live_len;
+@@ -2169,13 +2170,16 @@ static int run_qwen4_session(EngineT& engine,
+     emit_token_if_cb(io, first_tok, hit_eos, is_eos(first_tok), stop_on_eos);
+     if (live_state && pc_on) {
+         live_state->tokens = prompt;
++        live_state->images = image_keys;
+         live_state->has_mtp = use_mtp;
+         live_state->has_dflash = false;
+         live_state->valid = true;
+     }
+     if (pc_on && prefix_cache->should_save(n_prompt, cached_tokens)) {
+         try {
+-            prefix_cache->put(engine.capture_prefix_entry(prompt, use_mtp));
++            auto snapshot = engine.capture_prefix_entry(prompt, use_mtp);
++            snapshot->images = image_keys;
++            prefix_cache->put(std::move(snapshot));
+         } catch (...) {}
+     }
+
+@@ -3255,6 +3259,13 @@ static int run_main(int argc, char** argv) {
+         if (serve_mode) {
+             auto hcfg = make_http_cfg();
+             hcfg.max_concurrent = max_concurrent;
++            if (const char* socket = std::getenv("XE_QWEN4_VISION_SOCKET"); socket && *socket) {
++                if (max_concurrent != 1 || dflash) {
++                    std::fprintf(stderr, "Qwen4 vision currently requires one slot and no DFlash\n");
++                    return 1;
++                }
++                hcfg.vision_socket = socket;
++            }
+             xe2::Q4PrefixCache prefix_cache(prefix_cache_enabled, prefix_cache_mb);
+             std::printf("[prefix-cache] %s (live-slot reuse%s)\n",
+                         prefix_cache.enabled() ? "enabled" : "disabled",
+@@ -3272,6 +3283,17 @@ static int run_main(int argc, char** argv) {
+                 GenerateStats st;
+                 SessionIO io{cb, &st, true, false};
+                 io.abort_probe = req.abort_probe;
++                if (!req.vision.images.empty()) {
++                    struct VisionSession {
++                        xe2::Qwen4Engine& engine;
++                        ~VisionSession() { engine.set_vision(nullptr); }
++                    } guard{engine};
++                    engine.set_vision(&req.vision);
++                    run_qwen4_session(engine, req.prompt_ids, chunk, req.max_tokens, mtp_k,
++                                      req.stop_on_eos, eos_ids, req.sampling, "", io,
++                                      &prefix_cache, &live_state, req.vision.image_keys());
++                    return st;
++                }
+                 run_qwen4_any(engine, dflash.get(), dflash_k, req.prompt_ids, chunk, req.max_tokens,
+                               mtp_k, req.stop_on_eos, eos_ids, req.sampling, "", io, &prefix_cache, &live_state);
+                 return st;
+diff --git a/src/qwen4_model.cpp b/src/qwen4_model.cpp
+index 016e3ad..1fd01a2 100644
+--- a/src/qwen4_model.cpp
++++ b/src/qwen4_model.cpp
+@@ -853,6 +853,13 @@ void Qwen4Engine::load_kernels(const std::string& kdir) {
+     k_gdn_conv_     = l0_.get_kernel(mod_gdn_, "qwen3_gdn_conv_silu_bf16");
+     k_gdn_step_     = l0_.get_kernel(mod_gdn_, "qwen3_gdn_step_f32");
+     k_qkv_gate_rope_= l0_.get_kernel(mod_gdn_, "qwen3_qkv_gate_norm_rope_store_bf16");
++    if (const char* socket = std::getenv("XE_QWEN4_VISION_SOCKET"); socket && *socket) {
++        auto module = l0_.load_module(kdir, "qwen4_vision_rope",
++            "-cl-std=CL3.0 -cl-fp32-correctly-rounded-divide-sqrt -cl-intel-256-GRF-per-thread");
++        k_vision_qkv_ = l0_.get_kernel(module, "qwen4_qkv_gate_norm_mrope_store_bf16");
++        k_vision_idx_pool_ = l0_.get_kernel(module, "qwen4_qsa_indexer_pool_mrope_bf16");
++        k_vision_idx_qk_ = l0_.get_kernel(module, "qwen4_qsa_indexer_qk_mrope_bf16");
++    }
+     k_attn_gate_mul_= l0_.get_kernel(mod_gdn_, "qwen3_attn_gate_mul_bf16");
+     k_attn_dec_s1_  = l0_.get_kernel(mod_ops_, "attn_gqa_bf16_d256");
+     if (attn_pf_) k_attn_dec_s1_ = l0_.get_kernel(mod_ops_, "attn_gqa_bf16_d256_pf");
+@@ -1512,6 +1519,19 @@ void Qwen4Engine::restore_prefix_entry(const Q4PrefixEntry& entry) {
+     restore_rank_snapshot(entry.ranks[0], entry.tokens);
+ }
+
++void Qwen4Engine::set_vision(const Qwen4VisionPrompt* vision) {
++    if (vision) {
++        if (cfg_.hidden_size != Qwen4VisionPrompt::hidden_size)
++            throw std::runtime_error("Vision embeddings are incompatible with this text model");
++        auto rope_positions = vision->rope_positions(max_seq_);
++        const auto bytes = rope_positions.size() * sizeof(int);
++        if (!d_vision_rope_) d_vision_rope_ = l0_.alloc_device(bytes);
++        l0_.h2d(d_vision_rope_, rope_positions.data(), bytes);
++        l0_.sync();
++    }
++    vision_ = vision;
++}
++
+ void Qwen4Engine::gather_host_inputs(const int* tok_ids, int pos0, int M, bool commit_hist) {
+     l0_.wait_submission(stage_seq_); // a deferred commit graph still reads h_pos_stage_
+     // Ensure token_history_ holds [0 .. pos0 + M - 1]
+@@ -1520,9 +1540,10 @@ void Qwen4Engine::gather_host_inputs(const int* tok_ids, int pos0, int M, bool c
+         int tid = tok_ids[m];
+         if (tid < 0 || tid >= cfg_.vocab_size) throw std::runtime_error("Token ID out of range");
+         token_history_[pos0 + m] = tid;
+-        std::memcpy(h_emb_stage_ + (size_t)m * cfg_.hidden_size,
+-                    h_embed_tokens_.data() + (size_t)tid * cfg_.hidden_size,
+-                    (size_t)cfg_.hidden_size * 2);
++        const auto* embedding = vision_ ? vision_->embedding_at(pos0 + m) : nullptr;
++        if (!embedding) embedding = h_embed_tokens_.data() + (size_t)tid * cfg_.hidden_size;
++        std::memcpy(h_emb_stage_ + (size_t)m * cfg_.hidden_size, embedding,
++                    (size_t)cfg_.hidden_size * sizeof(uint16_t));
+         h_pos_stage_[m] = pos0 + m;
+     }
+     ngram_table_.gather_batch(token_history_.data(), pos0, M, h_ple_stage_);
+@@ -1787,22 +1808,26 @@ void Qwen4Engine::launch_qsa(const Q4LayerWeights& lw, void* x, void* out, int M
+         throw std::runtime_error("Fail-closed: QSA XMX prefill requires Hq/Hkv == 8 (got " + std::to_string(gqa) + ")");
+     }
+     const float scale = 1.0f / std::sqrt((float)D);
+-
+-    // 1. QKV+Gate projection + (1+w) QK-norm + partial RoPE + KV store
+-    launch_linear(lw.qkv_gate_proj, x, d_qkv_gate_, M, x_prerot);
+-    l0_.launch(k_qkv_gate_rope_, (uint32_t)(Hq + Hkv), (uint32_t)M, 1, 128, 1, 1,
+-               d_qkv_gate_, d_positions_, d_inv_freq_, lw.q_norm, lw.k_norm,
+-               d_q_, d_gate_, lw.k_cache, lw.v_cache, Hq, Hkv, cfg_.rms_norm_eps);
+-
+-    // 2. Always maintain QSA Indexer compressed keys (even when pos < 2051!)
+-    // Pool first: k_idx_pool_ reads prior-chunk boundary keys from idx_raw_k_ring before k_idx_qk_prep_ overwrites it.
+-    launch_bf16_linear(x, lw.idx_qk_w, d_idx_qk_, M, 640, H);
+-    uint32_t pool_wgs = (uint32_t)((M + 3) / 4);
+-    l0_.launch(k_idx_pool_, pool_wgs, 1, 1, 64, 1, 1,
+-               d_idx_qk_, lw.idx_raw_k_ring, d_inv_freq_, lw.idx_k_ln, lw.idx_k_pool,
+-               d_positions_, M, cfg_.rms_norm_eps);
+-    l0_.launch(k_idx_qk_prep_, 5u, (uint32_t)M, 1, 64, 1, 1,
+-               d_idx_qk_, d_positions_, d_inv_freq_, lw.idx_q_ln, d_idx_q_, lw.idx_raw_k_ring, M, cfg_.rms_norm_eps);
++    auto prepare_qsa = [&](auto... mrope) {
++        constexpr bool vision = sizeof...(mrope) > 0;
++        // QKV+Gate projection, QK-norm, partial RoPE and KV store.
++        launch_linear(lw.qkv_gate_proj, x, d_qkv_gate_, M, x_prerot);
++        l0_.launch(vision ? k_vision_qkv_ : k_qkv_gate_rope_,
++                   (uint32_t)(Hq + Hkv), (uint32_t)M, 1, 128, 1, 1,
++                   d_qkv_gate_, d_positions_, d_inv_freq_, lw.q_norm, lw.k_norm,
++                   d_q_, d_gate_, lw.k_cache, lw.v_cache, Hq, Hkv, cfg_.rms_norm_eps, mrope...);
++        // Pool boundary keys before the projection overwrites the raw key ring.
++        launch_bf16_linear(x, lw.idx_qk_w, d_idx_qk_, M, 640, H);
++        uint32_t pool_wgs = (uint32_t)((M + 3) / 4);
++        l0_.launch(vision ? k_vision_idx_pool_ : k_idx_pool_, pool_wgs, 1, 1, 64, 1, 1,
++                   d_idx_qk_, lw.idx_raw_k_ring, d_inv_freq_, lw.idx_k_ln, lw.idx_k_pool,
++                   d_positions_, M, cfg_.rms_norm_eps, mrope...);
++        l0_.launch(vision ? k_vision_idx_qk_ : k_idx_qk_prep_, 5u, (uint32_t)M, 1, 64, 1, 1,
++                   d_idx_qk_, d_positions_, d_inv_freq_, lw.idx_q_ln, d_idx_q_, lw.idx_raw_k_ring,
++                   M, cfg_.rms_norm_eps, mrope...);
++    };
++    if (vision_) prepare_qsa(d_vision_rope_);
++    else prepare_qsa();
+
+     // 3. Attention: exact dense shortcut for pos_max < 2051, exact QSA sparse beyond!
+     if (!use_sparse) {
+@@ -2360,7 +2385,8 @@ void Qwen4Engine::enable_dflash_taps(const std::vector<int>& target_layer_ids) {
+
+ ze_command_list_handle_t Qwen4Engine::get_or_record_m1_graph(int bucket, bool compute_topk) {
+     int s = active_slot_;
+-    auto& g = graph_m1_[s][bucket][compute_topk ? 1 : 0];
++    auto& graphs = vision_ ? graph_vision_m1_ : graph_m1_;
++    auto& g = graphs[s][bucket][compute_topk ? 1 : 0];
+     if (g != nullptr) return g;
+     auto cl = l0_.begin_record();
+     enqueue_step_body(1, bucket, /*compute_lm_head=*/true, /*is_verify=*/false, compute_topk);
+@@ -2371,7 +2397,8 @@ ze_command_list_handle_t Qwen4Engine::get_or_record_m1_graph(int bucket, bool co
+
+ ze_command_list_handle_t Qwen4Engine::get_or_record_verify_graph(int M, int bucket, bool compute_topk) {
+     int s = active_slot_;
+-    auto& g = graph_verify_[s][M][bucket][compute_topk ? 1 : 0];
++    auto& graphs = vision_ ? graph_vision_verify_ : graph_verify_;
++    auto& g = graphs[s][M][bucket][compute_topk ? 1 : 0];
+     if (g != nullptr) return g;
+     auto cl = l0_.begin_record();
+     enqueue_step_body(M, bucket, /*compute_lm_head=*/true, /*is_verify=*/true, compute_topk);
+@@ -2554,20 +2581,22 @@ void Qwen4Engine::enqueue_mtp_body(int M, int bucket, bool from_target_h, bool c
+ }
+
+ ze_command_list_handle_t Qwen4Engine::get_or_record_mtp1_graph(int bucket) {
+-    if (graph_mtp1_[bucket] != nullptr) return graph_mtp1_[bucket];
++    auto& graphs = vision_ ? graph_vision_mtp1_ : graph_mtp1_;
++    if (graphs[bucket] != nullptr) return graphs[bucket];
+     auto cl = l0_.begin_record();
+     enqueue_mtp_body(1, bucket, /*from_target_h=*/false, /*compute_lm_head=*/true, /*compute_topk=*/true);
+     l0_.end_record(cl);
+-    graph_mtp1_[bucket] = cl;
++    graphs[bucket] = cl;
+     return cl;
+ }
+
+ ze_command_list_handle_t Qwen4Engine::get_or_record_mtp0_graph(int M, int bucket) {
+-    if (graph_mtp0_[M][bucket] != nullptr) return graph_mtp0_[M][bucket];
++    auto& graphs = vision_ ? graph_vision_mtp0_ : graph_mtp0_;
++    if (graphs[M][bucket] != nullptr) return graphs[M][bucket];
+     auto cl = l0_.begin_record();
+     enqueue_mtp_body(M, bucket, /*from_target_h=*/true, /*compute_lm_head=*/true, /*compute_topk=*/true);
+     l0_.end_record(cl);
+-    graph_mtp0_[M][bucket] = cl;
++    graphs[M][bucket] = cl;
+     return cl;
+ }
+
+@@ -2579,8 +2608,12 @@ void Qwen4Engine::mtp_forward(const int* tok_ids, const int* positions, int M, b
+     l0_.wait_submission(stage_seq_); // a deferred commit graph still reads h_pos_stage_
+     const int H = cfg_.hidden_size;
+     for (int m = 0; m < M; ++m) {
+-        std::memcpy(h_emb_stage_ + (size_t)m * H,
+-                    h_embed_tokens_.data() + (size_t)tok_ids[m] * H, (size_t)H * 2);
++        // The drafter consumes the next token's embedding with the current
++        // target hidden state. Its logical rotary index can be shifted separately.
++        const auto* embedding = vision_ && from_target_h && tok_ids[m] == Qwen4VisionPrompt::image_token
++                              ? vision_->embedding_at(positions[m] + 1) : nullptr;
++        if (!embedding) embedding = h_embed_tokens_.data() + (size_t)tok_ids[m] * H;
++        std::memcpy(h_emb_stage_ + (size_t)m * H, embedding, (size_t)H * sizeof(uint16_t));
+         int mp = positions[m] + cfg_.mtp_pos_shift;
+         if (mp < 0 || mp >= max_seq_) throw std::runtime_error("mtp_forward position exceeds max_seq");
+         h_pos_stage_[m] = mp;
+@@ -3379,7 +3412,8 @@ void Qwen4Engine::enqueue_multi_slot_step_body(const int* slot_ids, const int* p
+                            iqk_m, sl.idx_raw_k_ring[l], d_inv_freq_, lw.idx_k_ln, sl.idx_k_pool[l],
+                            pos_m, 1, cfg_.rms_norm_eps);
+                 l0_.launch(k_idx_qk_prep_, 5u, 1u, 1, 64, 1, 1,
+-                           iqk_m, pos_m, d_inv_freq_, lw.idx_q_ln, iq_m, sl.idx_raw_k_ring[l], 1, cfg_.rms_norm_eps);
++                           iqk_m, pos_m, d_inv_freq_, lw.idx_q_ln, iq_m, sl.idx_raw_k_ring[l], 1,
++                           cfg_.rms_norm_eps);
+
+                 if (!use_sparse) {
+                     l0_.launch(k_attn_dec_s1_, (uint32_t)num_splits, (uint32_t)Hkv, 1u,
+diff --git a/src/qwen4_model.hpp b/src/qwen4_model.hpp
+index 63fedc6..c37104f 100644
+--- a/src/qwen4_model.hpp
++++ b/src/qwen4_model.hpp
+@@ -8,6 +8,7 @@
+ #include "l0_runtime.hpp"
+ #include "qwen4_ngram.hpp"
+ #include "qwen4_prefix_cache.hpp"
++#include "qwen4_vision.hpp"
+ #include "safetensors.hpp"
+ #include <cstdint>
+ #include <memory>
+@@ -326,6 +327,9 @@ public:
+     ze_kernel_handle_t k_gdn_conv_ = nullptr;
+     ze_kernel_handle_t k_gdn_step_ = nullptr;
+     ze_kernel_handle_t k_qkv_gate_rope_ = nullptr;
++    ze_kernel_handle_t k_vision_qkv_ = nullptr;
++    ze_kernel_handle_t k_vision_idx_pool_ = nullptr;
++    ze_kernel_handle_t k_vision_idx_qk_ = nullptr;
+     ze_kernel_handle_t k_attn_gate_mul_ = nullptr;
+     ze_kernel_handle_t k_attn_dec_s1_ = nullptr;
+     ze_kernel_handle_t k_attn_dec_s2_ = nullptr;
+@@ -392,6 +396,8 @@ public:
+
+     // Reusable Device Scratch Arena
+     void* d_positions_ = nullptr;
++    void* d_vision_rope_ = nullptr;
++    const Qwen4VisionPrompt* vision_ = nullptr;
+     void* d_emb_in_ = nullptr;      // [M, 2048] BF16 (H2D from host embed lookup)
+     void* d_ple_in_ = nullptr;      // [M, 2048] BF16 (H2D from host N-gram gather)
+     void* d_hc_state_ = nullptr;    // [M, 8192] BF16
+@@ -533,6 +539,11 @@ public:
+     ze_command_list_handle_t graph_commit_[8][9]{};
+     ze_command_list_handle_t graph_mtp1_[6]{};
+     ze_command_list_handle_t graph_mtp0_[9][6] = {};
++    // The multimodal graphs record a different QSA kernel and a stable rotary buffer.
++    ze_command_list_handle_t graph_vision_m1_[8][6][2]{};
++    ze_command_list_handle_t graph_vision_verify_[8][9][6][2]{};
++    ze_command_list_handle_t graph_vision_mtp1_[6]{};
++    ze_command_list_handle_t graph_vision_mtp0_[9][6]{};
+     bool imm_dirty_ = false;
+
+     Qwen4Engine(L0Runtime& l0, const std::string& kernel_dir, const std::string& model_dir,
+@@ -564,6 +575,7 @@ public:
+     void restore_prefix_entry(const Q4PrefixEntry& entry);
+     void init_slot_pool(int max_slots);
+     void select_slot(int slot_id);
++    void set_vision(const Qwen4VisionPrompt* vision);
+     void reset_slot(int slot_id);
+     void forward_slots_batch(const int* slot_ids, const int* tok_ids, const int* positions, int M,
+                              int* out_next_tokens, bool compute_topk = true);
+diff --git a/src/qwen4_prefix_cache.hpp b/src/qwen4_prefix_cache.hpp
+index d4e295b..c36d16a 100644
+--- a/src/qwen4_prefix_cache.hpp
++++ b/src/qwen4_prefix_cache.hpp
+@@ -8,6 +8,7 @@
+ #include <mutex>
+ #include <string>
+ #include <vector>
++#include "qwen4_vision.hpp"
+
+ namespace xe2 {
+
+@@ -47,6 +48,7 @@ struct Q4RankSnapshot {
+
+ struct Q4PrefixEntry {
+     std::vector<int32_t> tokens;
++    std::vector<Qwen4ImageKey> images;
+     bool has_mtp = false;
+     bool has_dflash = false;
+     std::vector<Q4RankSnapshot> ranks;
+@@ -56,7 +58,7 @@ struct Q4PrefixEntry {
+     size_t total_bytes = 0;
+
+     void recompute_bytes() {
+-        size_t tot = tokens.size() * sizeof(int32_t);
++        size_t tot = tokens.size() * sizeof(int32_t) + images.size() * sizeof(Qwen4ImageKey);
+         for (const auto& r : ranks) tot += r.bytes();
+         for (const auto& v : df_k_cache) tot += v.size();
+         for (const auto& v : df_v_cache) tot += v.size();
+@@ -64,9 +66,17 @@ struct Q4PrefixEntry {
+     }
+ };
+
++inline bool match_image_prefix(const std::vector<Qwen4ImageKey>& cached,
++                               const std::vector<Qwen4ImageKey>& requested, size_t n) {
++    const auto end = std::lower_bound(requested.begin(), requested.end(), (int)n,
++                                      [](const Qwen4ImageKey& image, int pos) { return image.start < pos; });
++    return std::equal(cached.begin(), cached.end(), requested.begin(), end);
++}
++
+ // Tracks the exact committed token sequence currently resident in a live GPU slot (Tier-1 zero-copy reuse).
+ struct Q4LiveSlotState {
+     std::vector<int32_t> tokens;
++    std::vector<Qwen4ImageKey> images;
+     bool has_mtp = false;
+     bool has_dflash = false;
+     bool valid = false;
+@@ -74,18 +84,21 @@ struct Q4LiveSlotState {
+
+     void invalidate() {
+         tokens.clear();
++        images.clear();
+         has_mtp = false;
+         has_dflash = false;
+         valid = false;
+     }
+
+     // Returns exact strict-prefix match length (always < prompt.size() so >= 1 fresh token runs for logits), or 0.
+-    int match_strict_prefix(const std::vector<int>& prompt, bool need_mtp, bool need_dflash) const {
++    int match_strict_prefix(const std::vector<int>& prompt, bool need_mtp, bool need_dflash,
++                            const std::vector<Qwen4ImageKey>& requested_images = {}) const {
+         if (!valid || tokens.empty()) return 0;
+         if (need_mtp && !has_mtp) return 0;
+         if (need_dflash && !has_dflash) return 0;
+         const size_t n = tokens.size();
+         if (n >= prompt.size()) return 0;
++        if (!match_image_prefix(images, requested_images, n)) return 0;
+         if (std::memcmp(tokens.data(), prompt.data(), n * sizeof(int32_t)) != 0) return 0;
+         return (int)n;
+     }
+@@ -154,7 +167,8 @@ public:
+     }
+
+     std::shared_ptr<const Q4PrefixEntry> find_best(const std::vector<int>& prompt,
+-                                                   bool need_mtp, bool need_dflash) {
++                                                   bool need_mtp, bool need_dflash,
++                                                   const std::vector<Qwen4ImageKey>& requested_images = {}) {
+         if (!enabled_ || max_bytes_ == 0 || prompt.size() < 2) return nullptr;
+         std::lock_guard<std::mutex> lk(mu_);
+         std::shared_ptr<Q4PrefixEntry> best;
+@@ -164,6 +178,7 @@ public:
+             if (need_dflash && !e->has_dflash) continue;
+             const size_t n = e->tokens.size();
+             if (n == 0 || n >= prompt.size() || n <= best_len) continue;
++            if (!match_image_prefix(e->images, requested_images, n)) continue;
+             if (std::memcmp(e->tokens.data(), prompt.data(), n * sizeof(int32_t)) == 0) {
+                 best_len = n;
+                 best = e;
+@@ -182,6 +197,7 @@ public:
+         for (size_t i = 0; i < entries_.size(); ++i) {
+             const auto& e = entries_[i];
+             if (e->has_mtp == entry->has_mtp && e->has_dflash == entry->has_dflash &&
++                e->images == entry->images &&
+                 e->tokens.size() == entry->tokens.size() &&
+                 std::memcmp(e->tokens.data(), entry->tokens.data(), e->tokens.size() * sizeof(int32_t)) == 0) {
+                 cur_bytes_ -= e->total_bytes;
+diff --git a/src/qwen4_vision.cpp b/src/qwen4_vision.cpp
+new file mode 100644
+index 0000000..59f82e1
+--- /dev/null
++++ b/src/qwen4_vision.cpp
+@@ -0,0 +1,147 @@
++#include "qwen4_vision.hpp"
++
++#include <algorithm>
++#include <cerrno>
++#include <cstring>
++#include <stdexcept>
++#include <sys/socket.h>
++#include <sys/un.h>
++#include <unistd.h>
++
++namespace xe2 {
++namespace {
++
++constexpr size_t max_image_url = 12 * 1024 * 1024;
++constexpr int max_image_rows = 1024;
++
++struct Socket {
++    int fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
++    ~Socket() { if (fd >= 0) ::close(fd); }
++    Socket() = default;
++    Socket(const Socket&) = delete;
++    Socket& operator=(const Socket&) = delete;
++};
++
++void transfer(int fd, void* buffer, size_t size, bool write) {
++    auto* bytes = static_cast<char*>(buffer);
++    while (size) {
++        ssize_t count = write ? ::send(fd, bytes, size, MSG_NOSIGNAL) : ::recv(fd, bytes, size, 0);
++        if (count < 0 && errno == EINTR) continue;
++        if (count <= 0) throw std::runtime_error("Vision encoder socket transfer failed");
++        bytes += count;
++        size -= (size_t)count;
++    }
++}
++
++} // namespace
++
++Qwen4Image encode_qwen4_image(const std::string& path, const std::string& data_url) {
++    if (!data_url.starts_with("data:image/") || data_url.size() > max_image_url)
++        throw std::runtime_error("Vision requires a base64 image data URL of at most 12 MiB");
++    Socket socket;
++    sockaddr_un addr{};
++    addr.sun_family = AF_UNIX;
++    if (socket.fd < 0 || path.empty() || path.size() >= sizeof(addr.sun_path))
++        throw std::runtime_error("Invalid vision encoder socket");
++    std::memcpy(addr.sun_path, path.c_str(), path.size() + 1);
++    const timeval timeout{60, 0};
++    setsockopt(socket.fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
++    setsockopt(socket.fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
++    if (::connect(socket.fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) < 0)
++        throw std::runtime_error("Vision encoder is unavailable");
++    auto length = static_cast<uint32_t>(data_url.size());
++    transfer(socket.fd, &length, sizeof(length), true);
++    transfer(socket.fd, const_cast<char*>(data_url.data()), data_url.size(), true);
++
++    std::array<int32_t, 4> header{};
++    transfer(socket.fd, header.data(), sizeof(header), false);
++    if (header[0] != 0) {
++        if (header[1] < 1 || header[1] > 256)
++            throw std::runtime_error("Invalid vision encoder response");
++        std::string message(header[1], '\0');
++        transfer(socket.fd, message.data(), message.size(), false);
++        throw std::runtime_error(message);
++    }
++    Qwen4Image image;
++    image.rows = header[1];
++    image.grid_h = header[2];
++    image.grid_w = header[3];
++    if (image.rows < 1 || image.rows > max_image_rows ||
++        image.grid_h < 1 || image.grid_w < 1 || image.grid_h > max_image_rows ||
++        image.grid_w > max_image_rows || image.grid_h * image.grid_w != image.rows)
++        throw std::runtime_error("Invalid Qwen4 image grid from vision encoder");
++    transfer(socket.fd, image.digest.data(), image.digest.size(), false);
++    image.embeddings.resize((size_t)image.rows * Qwen4VisionPrompt::hidden_size);
++    transfer(socket.fd, image.embeddings.data(), image.embeddings.size() * sizeof(uint16_t), false);
++    return image;
++}
++
++Qwen4VisionPrompt expand_qwen4_images(std::vector<int32_t>& tokens,
++                                     std::vector<Qwen4Image> images, int max_seq) {
++    Qwen4VisionPrompt prompt;
++    std::vector<int32_t> expanded;
++    expanded.reserve(tokens.size());
++    size_t image_index = 0;
++    int64_t total = tokens.size();
++    for (size_t i = 0; i < tokens.size(); ++i) {
++        if (tokens[i] != Qwen4VisionPrompt::image_token) {
++            expanded.push_back(tokens[i]);
++            continue;
++        }
++        if (image_index >= images.size() || i == 0 || i + 1 >= tokens.size() ||
++            tokens[i - 1] != Qwen4VisionPrompt::vision_start ||
++            tokens[i + 1] != Qwen4VisionPrompt::vision_end)
++            throw std::runtime_error("Image marker does not match the chat's image data");
++        auto& image = images[image_index++];
++        total += image.rows - 1;
++        if (total >= max_seq) throw std::runtime_error("Prompt with image tokens exceeds context");
++        auto start = static_cast<int>(expanded.size());
++        expanded.insert(expanded.end(), image.rows, Qwen4VisionPrompt::image_token);
++        prompt.images.push_back({start, std::move(image)});
++    }
++    if (image_index != images.size()) throw std::runtime_error("Image marker missing from rendered chat");
++    tokens.swap(expanded);
++    return prompt;
++}
++
++std::vector<int> Qwen4VisionPrompt::rope_positions(int max_seq) const {
++    std::vector<int> positions((size_t)max_seq * 3);
++    int index = 0;
++    int position = 0;
++    auto append_text = [&](int end) {
++        for (; index < end; ++index, ++position)
++            std::fill_n(positions.data() + (size_t)index * 3, 3, position);
++    };
++    for (const auto& span : images) {
++        append_text(span.start);
++        const auto& image = span.image;
++        for (int row = 0; row < image.rows; ++row, ++index) {
++            auto* axes = positions.data() + (size_t)index * 3;
++            axes[0] = position;
++            axes[1] = position + row / image.grid_w;
++            axes[2] = position + row % image.grid_w;
++        }
++        position += std::max(image.grid_h, image.grid_w);
++    }
++    append_text(max_seq);
++    return positions;
++}
++
++const uint16_t* Qwen4VisionPrompt::embedding_at(int position) const {
++    auto it = std::upper_bound(images.begin(), images.end(), position,
++                               [](int index, const Qwen4ImageSpan& span) { return index < span.start; });
++    if (it == images.begin()) return nullptr;
++    const auto& span = *--it;
++    int row = position - span.start;
++    return row < span.image.rows ? span.image.embeddings.data() + (size_t)row * hidden_size : nullptr;
++}
++
++std::vector<Qwen4ImageKey> Qwen4VisionPrompt::image_keys() const {
++    std::vector<Qwen4ImageKey> keys;
++    keys.reserve(images.size());
++    for (const auto& span : images)
++        keys.push_back({span.start, span.image.grid_h, span.image.grid_w, span.image.digest});
++    return keys;
++}
++
++} // namespace xe2
+diff --git a/src/qwen4_vision.hpp b/src/qwen4_vision.hpp
+new file mode 100644
+index 0000000..2d215f2
+--- /dev/null
++++ b/src/qwen4_vision.hpp
+@@ -0,0 +1,50 @@
++#pragma once
++
++#include <array>
++#include <cstdint>
++#include <string>
++#include <vector>
++
++namespace xe2 {
++
++struct Qwen4Image {
++    int rows = 0;
++    int grid_h = 0;
++    int grid_w = 0;
++    std::vector<uint16_t> embeddings;
++    // SHA-256 of the original encoded image bytes, sent by the trusted local encoder.
++    std::array<unsigned char, 32> digest{};
++};
++
++struct Qwen4ImageSpan {
++    int start;
++    Qwen4Image image;
++};
++
++struct Qwen4ImageKey {
++    int start;
++    int grid_h;
++    int grid_w;
++    std::array<unsigned char, 32> digest;
++
++    bool operator==(const Qwen4ImageKey&) const = default;
++};
++
++struct Qwen4VisionPrompt {
++    std::vector<Qwen4ImageSpan> images;
++
++    static constexpr int hidden_size = 2048;
++    static constexpr int image_token = 248056;
++    static constexpr int vision_start = 248053;
++    static constexpr int vision_end = 248054;
++
++    std::vector<int> rope_positions(int max_seq) const;
++    const uint16_t* embedding_at(int position) const;
++    std::vector<Qwen4ImageKey> image_keys() const;
++};
++
++Qwen4Image encode_qwen4_image(const std::string& socket, const std::string& data_url);
++Qwen4VisionPrompt expand_qwen4_images(std::vector<int32_t>& tokens,
++                                     std::vector<Qwen4Image> images, int max_seq);
++
++} // namespace xe2
+diff --git a/src/tokenizer.cpp b/src/tokenizer.cpp
+index f603f03..293ddf7 100644
+--- a/src/tokenizer.cpp
++++ b/src/tokenizer.cpp
+@@ -1103,6 +1103,15 @@ void Tokenizer::build_chat_spans(const std::string& model_family, const std::vec
+
+     if (model_family == "qwen4_moe" || model_family == "qwen4_moe_text" || model_family == "qwen4") {
+         // Matches Qwen/Qwen4-35B-A3B chat_template.jinja & encoding_qwen4.py byte-for-byte
++        auto emit_content = [&](const ChatMessage& message) {
++            size_t start = 0;
++            for (const auto& [offset, index] : message.image_parts) {
++                dt(message.content.substr(start, offset - start));
++                spans.push_back({"<|vision_start|><|image_pad|><|vision_end|>", true, index});
++                start = offset;
++            }
++            dt(message.content.substr(start));
++        };
+         const char* effort_word = !thinking ? "off"
+                                : (opt.effort == ThinkEffort::Low)   ? "low"
+                                : (opt.effort == ThinkEffort::XHigh) ? "xhigh"
+@@ -1185,7 +1194,8 @@ void Tokenizer::build_chat_spans(const std::string& model_family, const std::vec
+                 sp("<|im_start|>assistant\n<think>");
+                 if (opt.preserve_thinking || (int)i >= last_user) dt(py_strip(m.reasoning));
+                 sp("</think>");
+-                dt(py_strip(m.content));
++                if (m.image_parts.empty()) dt(py_strip(m.content));
++                else emit_content(m);
+                 for (const auto& tc : m.tool_calls) {
+                     sp("<tool_call>\n");
+                     std::string body = "<function=" + tc.name + ">\n";
+@@ -1205,12 +1215,12 @@ void Tokenizer::build_chat_spans(const std::string& model_family, const std::vec
+                 }
+             } else if (m.role == "tool") {
+                 sp("<|im_start|>tool\n");
+-                dt(m.content);
++                emit_content(m);
+                 sp("\n");
+             } else {
+                 std::string role = (m.role == "developer") ? "system" : m.role;
+                 sp("<|im_start|>" + role + "\n");
+-                dt(m.content);
++                emit_content(m);
+             }
+             sp("<|im_end|>\n");
+         }
+@@ -1481,13 +1491,16 @@ std::vector<int32_t> Tokenizer::encode_chat(
+ std::vector<int32_t> Tokenizer::encode_chat(
+     const std::string& model_family,
+     const std::vector<ChatMessage>& messages,
+-    const ChatTemplateOptions& opt) const {
++    const ChatTemplateOptions& opt,
++    std::vector<size_t>* image_order) const {
+     // Span-wise anti-injection encoding for every family: template scaffolding may use control
+     // tokens, request text (content and reasoning) is always encoded as plain text.
+     std::vector<ChatSpan> spans;
+     build_chat_spans(model_family, messages, opt, spans);
+     std::vector<int32_t> out;
+     for (const auto& s : spans) {
++        if (image_order && s.image_index != static_cast<size_t>(-1))
++            image_order->push_back(s.image_index);
+         auto v = encode(s.text, /*add_bos=*/false, /*allow_special=*/s.scaffold);
+         out.insert(out.end(), v.begin(), v.end());
+     }
+diff --git a/src/tokenizer.hpp b/src/tokenizer.hpp
+index 615955a..deecf83 100644
+--- a/src/tokenizer.hpp
++++ b/src/tokenizer.hpp
+@@ -4,6 +4,7 @@
+ #include <string>
+ #include <unordered_map>
+ #include <unordered_set>
++#include <utility>
+ #include <vector>
+
+ struct ChatToolCall {
+@@ -18,6 +19,8 @@ struct ChatMessage {
+     std::string reasoning = {};                // assistant turns only: rendered inside the template's reasoning block
+     std::string tool_call_id = {};             // tool turns only: correlates with preceding assistant.tool_calls[].id
+     std::vector<ChatToolCall> tool_calls = {}; // assistant turns only
++    // At each byte offset insert the referenced image as template-owned tokens.
++    std::vector<std::pair<size_t, size_t>> image_parts = {};
+ };
+
+ struct ReasoningDelta {
+@@ -60,7 +63,8 @@ public:
+     std::vector<int32_t> encode_chat(
+         const std::string& model_family,
+         const std::vector<ChatMessage>& messages,
+-        const ChatTemplateOptions& opt) const;
++        const ChatTemplateOptions& opt,
++        std::vector<size_t>* image_order = nullptr) const;
+     // Legacy convenience overload: thinking on at the default (high) effort, or off.
+     std::vector<int32_t> encode_chat(
+         const std::string& model_family,
+@@ -146,6 +150,7 @@ private:
+     struct ChatSpan {
+         std::string text;
+         bool scaffold;
++        size_t image_index = static_cast<size_t>(-1);
+     };
+     void build_chat_spans(const std::string& model_family, const std::vector<ChatMessage>& messages,
+                           const ChatTemplateOptions& opt, std::vector<ChatSpan>& spans) const;
+diff --git a/tools/qwen4_vision_server.py b/tools/qwen4_vision_server.py
+new file mode 100644
+index 0000000..e2302bd
+--- /dev/null
++++ b/tools/qwen4_vision_server.py
+@@ -0,0 +1,154 @@
++#!/usr/bin/env python3
++"""Serve BF16 Qwen4 image embeddings from the Arc GPU over a local Unix socket."""
++
++import argparse
++import base64
++import hashlib
++import io
++import json
++import os
++import socketserver
++import struct
++import time
++from collections import OrderedDict
++from pathlib import Path
++
++import torch
++from PIL import Image
++from safetensors import safe_open
++from transformers import Qwen2VLImageProcessor
++from transformers.models.qwen4_moe.configuration_qwen4_moe import Qwen4MoeVisionConfig
++from transformers.models.qwen4_moe.modeling_qwen4_moe import (
++    Qwen4MoeVisionModel,
++    Qwen4MoeVisionRotaryEmbedding,
++)
++
++HEADER = struct.Struct('<4i')
++LENGTH = struct.Struct('<I')
++MAX_URL_BYTES = 12 * 1024 * 1024
++MAX_SOURCE_PIXELS = 20 * 1024 * 1024
++MAX_CACHE_BYTES = 128 * 1024 * 1024
++IMAGE_PIXELS = 1_048_576
++XPU = torch.device('xpu:0')
++
++
++class VisionEncoder:
++    def __init__(self, checkpoint, processor_config):
++        config = json.loads((checkpoint / 'config.json').read_text())
++        if config['image_token_id'] != 248056 or config['text_config']['hidden_size'] != 2048:
++            raise ValueError('This encoder requires the supported Qwen4-35B-A3B checkpoint')
++        config = Qwen4MoeVisionConfig(**config['vision_config'])
++        config._attn_implementation = 'sdpa'
++        with torch.device('meta'):
++            model = Qwen4MoeVisionModel(config)
++        model.rotary_pos_emb = Qwen4MoeVisionRotaryEmbedding(config).to(XPU)
++
++        weights = json.loads((checkpoint / 'model.safetensors.index.json').read_text())['weight_map']
++        shards = {}
++        for key, shard in weights.items():
++            if key.startswith('model.visual.'):
++                shards.setdefault(shard, []).append(key)
++        state = {}
++        for shard, keys in shards.items():
++            with safe_open(checkpoint / shard, framework='pt', device='cpu') as src:
++                for key in keys:
++                    tensor = src.get_tensor(key)
++                    if tensor.dtype != torch.bfloat16:
++                        raise ValueError(f'Expected BF16 for {key}')
++                    state[key.removeprefix('model.visual.')] = tensor.to(XPU)
++        model.load_state_dict(state, strict=True, assign=True)
++        self.model = model.eval()
++        settings = json.loads(processor_config.read_text())['image_processor']
++        settings['size']['longest_edge'] = IMAGE_PIXELS
++        self.processor = Qwen2VLImageProcessor.from_dict(settings)
++        self.cache = OrderedDict()
++        self.cache_bytes = 0
++
++    @torch.inference_mode()
++    def encode(self, url):
++        prefix, separator, encoded = url.partition(b',')
++        if not separator or not prefix.startswith(b'data:image/') or not prefix.endswith(b';base64'):
++            raise ValueError('Expected an image data URL with base64 payload')
++        data = base64.b64decode(encoded, validate=True)
++        digest = hashlib.sha256(data).digest()
++        if digest in self.cache:
++            self.cache.move_to_end(digest)
++            return self.cache[digest]
++
++        begin = time.monotonic()
++        with Image.open(io.BytesIO(data)) as image:
++            if image.width * image.height > MAX_SOURCE_PIXELS:
++                raise ValueError('Image exceeds the decoded pixel limit')
++            inputs = self.processor(images=image.convert('RGB'), return_tensors='pt')
++        grid = inputs.image_grid_thw
++        time_axis, height, width = grid.tolist()[0]
++        merge = self.model.config.spatial_merge_size
++        height, width = height // merge, width // merge
++        rows = height * width
++        if time_axis != 1 or not 1 <= rows <= 1024:
++            raise ValueError('Invalid Qwen4 image grid')
++        pixels = inputs.pixel_values.to(XPU, dtype=torch.bfloat16)
++        embeddings = self.model(pixels, grid_thw=grid.to(XPU)).pooler_output.contiguous().cpu()
++        if embeddings.shape != (rows, 2048) or embeddings.dtype != torch.bfloat16:
++            raise RuntimeError('Unexpected Vision encoder shape or dtype')
++        if not torch.isfinite(embeddings).all():
++            raise RuntimeError('Vision encoder produced invalid values')
++        result = HEADER.pack(0, rows, height, width) + digest + embeddings.view(torch.uint16).numpy().tobytes()
++        while self.cache_bytes + len(result) > MAX_CACHE_BYTES:
++            _, previous = self.cache.popitem(last=False)
++            self.cache_bytes -= len(previous)
++        self.cache[digest] = result
++        self.cache_bytes += len(result)
++        print(json.dumps({'grid': [height, width], 'tokens': rows, 'device': str(XPU),
++                          'seconds': round(time.monotonic() - begin, 3),
++                          'xpu_peak_bytes': torch.xpu.max_memory_allocated(XPU)}), flush=True)
++        return result
++
++
++class VisionConnection(socketserver.StreamRequestHandler):
++    def handle(self):
++        self.connection.settimeout(30)
++        try:
++            (size,) = LENGTH.unpack(self.rfile.read(LENGTH.size))
++            if not 1 <= size <= MAX_URL_BYTES:
++                raise ValueError('Image data URL exceeds the size limit')
++            url = self.rfile.read(size)
++            if len(url) != size:
++                raise ValueError('Incomplete image data URL')
++            response = self.server.encoder.encode(url)
++        except (ValueError, OSError, struct.error) as error:
++            message = str(error).encode('utf-8')[:256] or b'Invalid image'
++            response = HEADER.pack(1, len(message), 0, 0) + message
++        except Exception as error:
++            print(f'Vision encoding failed: {error}', flush=True)
++            message = b'GPU vision encoding failed'
++            response = HEADER.pack(1, len(message), 0, 0) + message
++        try:
++            self.wfile.write(response)
++        except OSError:
++            pass
++
++
++def main():
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument('checkpoint', type=Path)
++    parser.add_argument('processor_config', type=Path)
++    parser.add_argument('socket', type=Path)
++    args = parser.parse_args()
++    torch.set_num_threads(2)
++    if not torch.xpu.is_available():
++        raise RuntimeError('The Intel XPU device is required')
++    encoder = VisionEncoder(args.checkpoint, args.processor_config)
++    os.umask(0o077)
++    with socketserver.UnixStreamServer(str(args.socket), VisionConnection) as server:
++        server.encoder = encoder
++        print(json.dumps({'ready': True, 'device': torch.xpu.get_device_name(XPU),
++                          'xpu_weight_bytes': torch.xpu.memory_allocated(XPU)}), flush=True)
++        try:
++            server.serve_forever()
++        finally:
++            args.socket.unlink(missing_ok=True)
++
++
++if __name__ == '__main__':
++    main()

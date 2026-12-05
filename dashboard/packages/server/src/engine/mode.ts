@@ -9,6 +9,7 @@ export const EnginePolicy = z.object({
   mode: EngineMode,
   imageTools: z.boolean(),
   agentsAllowed: z.boolean(),
+  xeServeVision: z.boolean().optional(),
   models: z.array(TextRecipeSchema).optional(),
   model: z.string().min(1).max(256).optional(),
 });
@@ -26,7 +27,8 @@ export class RunnerEngineMode {
     private readonly imageEnabled: boolean,
     defaultRecipe?: TextRecipe,
     private readonly qwen4Enabled = false,
-    private readonly xeServeEnabled = false
+    private readonly xeServeEnabled = false,
+    private readonly xeServeVision = false
   ) {
     this.model = defaultRecipe;
     try {
@@ -49,7 +51,8 @@ export class RunnerEngineMode {
     return this.model
       ? {
           ...policy(this.mode),
-          imageTools: this.mode === 'hybrid' && this.model !== QWEN4_XE_SERVE,
+          imageTools: this.mode === 'hybrid' && (this.model !== QWEN4_XE_SERVE || this.xeServeVision),
+          ...(this.xeServeEnabled && this.xeServeVision ? { xeServeVision: true } : {}),
           model: this.model,
           models: TextRecipeSchema.options.filter(
             (id) =>

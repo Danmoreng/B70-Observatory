@@ -38,6 +38,9 @@ def main():
     parser.add_argument('--xe-kernels', type=Path)
     parser.add_argument('--xe-library-dir', type=Path)
     parser.add_argument('--xe-context', type=int, default=196608)
+    parser.add_argument('--xe-vision-encoder', type=Path)
+    parser.add_argument('--xe-vision-checkpoint', type=Path)
+    parser.add_argument('--xe-vision-transformers', type=Path)
     parser.add_argument('--config-dir', type=Path, default=Path.home()/'.config/b70-observatory')
     args = parser.parse_args()
     envfile = args.config_dir/'runner.env'
@@ -69,12 +72,30 @@ def main():
         for file in (kernels/'qwen4_ops_bmg_g31.bin', kernels/'qwen4_moe_kernels_bmg_g31.bin', libs/'libze_loader.so.1'):
             if not file.is_file():
                 raise SystemExit(f'Missing xe-serve runtime artifact: {file}')
+        vision_paths = (args.xe_vision_encoder, args.xe_vision_checkpoint, args.xe_vision_transformers)
+        vision = any(vision_paths)
+        vision_args = ''
+        vision_service = ''
+        if vision:
+            if not all(vision_paths):
+                parser.error('Vision requires --xe-vision-encoder, --xe-vision-checkpoint and --xe-vision-transformers')
+            encoder, vision_checkpoint, transformers = (path.resolve(strict=True) for path in vision_paths)
+            for file in (
+                encoder, vision_checkpoint/'config.json', vision_checkpoint/'model.safetensors.index.json',
+                transformers/'transformers/models/qwen4_moe/modeling_qwen4_moe.py',
+                kernels/'qwen4_vision_rope_bmg_g31.bin',
+            ):
+                if not file.is_file():
+                    raise SystemExit(f'Missing xe-serve vision artifact: {file}')
+            vision_args = ' ' + ' '.join(map(unit_path, (encoder, vision_checkpoint, transformers)))
+            vision_service = ('RuntimeDirectory=b70-qwen4-xe-vision\nRuntimeDirectoryMode=0700\n'
+                              'ExecStopPost=-/usr/bin/docker stop -t 8 b70-qwen4-xe-vision\n')
         source = next((entry for entry in entries if entry['id'] == 'Qwen4-35B-A3B'), None)
         if env.get('B70_RUNNER_TEXT_RECIPES') != '1' or source is None:
             raise SystemExit('Install the existing Qwen4 vLLM recipe before adding xe-serve.')
         entry = copy.deepcopy(source)
         entry.update(id=XE_MODEL, name='Qwen4-35B-A3B · xe-serve / XeBit4',
-                     contextWindow=args.xe_context, input=['text'])
+                     contextWindow=args.xe_context, input=['text', 'image'] if vision else ['text'])
         entries[:] = [model for model in entries if model['id'] != XE_MODEL] + [entry]
         conflicts = 'b70-inkling2-vllm.service b70-qwen38-vllm.service b70-qwen4-vllm.service diffusion-desk-comfyui.service'
         write(units/'b70-qwen4-xe-serve.service', f"""[Unit]
@@ -86,12 +107,13 @@ Conflicts={conflicts}
 Type=exec
 Environment={unit_path(f'LD_LIBRARY_PATH={libs}')}
 ExecStartPre={unit_path(ROOT/'text-engine/scripts/set-power-limit.py')}
-ExecStart=/usr/bin/bash {unit_path(ROOT/'scripts/serve-qwen4-xe.sh')} {unit_path(binary)} {unit_path(checkpoint)} {unit_path(kernels)} {args.xe_context}
-TimeoutStopSec=45
+ExecStart=/usr/bin/bash {unit_path(ROOT/'scripts/serve-qwen4-xe.sh')} {unit_path(binary)} {unit_path(checkpoint)} {unit_path(kernels)} {args.xe_context}{vision_args}
+{vision_service}TimeoutStopSec=45
 """)
         write(profile, json.dumps(models, indent=2, ensure_ascii=False)+'\n')
-        write(envfile, '\n'.join([line for line in lines if not line.startswith('B70_RUNNER_XE_SERVE=')]
-                                  + ['B70_RUNNER_XE_SERVE=1'])+'\n')
+        flags = {'B70_RUNNER_XE_SERVE': '1', 'B70_RUNNER_XE_SERVE_VISION': '1' if vision else '0'}
+        write(envfile, '\n'.join([line for line in lines if line.split('=', 1)[0] not in flags]
+                                  + [f'{key}={value}' for key, value in flags.items()])+'\n')
         subprocess.run(['systemctl', '--user', 'daemon-reload'], check=True)
         return
     if args.qwen4:

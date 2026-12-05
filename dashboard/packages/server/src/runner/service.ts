@@ -407,7 +407,8 @@ export class IsolatedAgentService implements AgentController {
       config.imageGenerationEnabled === true,
       config.textRecipesEnabled ? TextRecipeSchema.parse(config.model) : undefined,
       config.qwen4Enabled,
-      config.xeServeEnabled
+      config.xeServeEnabled,
+      config.xeServeVision
     );
     if (this.enginePolicy.model) config.model = this.enginePolicy.model;
     this.countInputTokens = createInputTokenCounter(config);

@@ -40,6 +40,7 @@ export const RunnerConfigSchema = z
   .object({
     qwen4Enabled: z.boolean().optional(),
     xeServeEnabled: z.boolean().optional(),
+    xeServeVision: z.boolean().optional(),
     textRecipesEnabled: z.boolean().optional(),
     imageGenerationEnabled: z.boolean().optional(),
     memoryEnabled: z.boolean().optional(),
@@ -173,6 +174,7 @@ export function loadRunnerConfig(env: RunnerEnv = {}): RunnerConfig {
   const result = RunnerConfigSchema.safeParse({
     qwen4Enabled: env.B70_RUNNER_QWEN4 === '1',
     xeServeEnabled: env.B70_RUNNER_XE_SERVE === '1',
+    xeServeVision: env.B70_RUNNER_XE_SERVE_VISION === '1',
     textRecipesEnabled: env.B70_RUNNER_TEXT_RECIPES === '1',
     imageGenerationEnabled:
       env.B70_RUNNER_IMAGE_GENERATION_ENABLED === undefined
