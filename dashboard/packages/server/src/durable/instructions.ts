@@ -30,7 +30,7 @@ export async function readWorkspaceInstructions(env: ExecutionEnv): Promise<stri
     if (!result.ok || result.value.exitCode !== 0) continue;
     remaining -= content.length;
     sections.push(
-      `Projektanweisungen aus ${path} (höchstens 32768 Zeichen; zusätzliche Anweisungen in Unterverzeichnissen bei Bedarf lesen):\n${content}`
+      `Project instructions from ${path} (max 32768 characters; read additional instructions in subdirectories as needed):\n${content}`
     );
   }
   return sections.join('\n\n');

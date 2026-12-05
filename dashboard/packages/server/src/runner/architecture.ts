@@ -40,52 +40,52 @@ const definitions: ArchitectureNode[] = [
     undefined,
     'Observatory',
     'Observatory',
-    'Dein lokaler Entwicklungsarbeitsplatz.',
+    'Your local development workspace.',
     'Your local development workspace.',
     ['dashboard/package.json']
   ),
   node(
     'interface',
     'root',
-    'Oberfläche',
-    'Interface',
-    'Screens, Navigation und Bedienung auf dem iPad.',
+    'UI',
+    'UI',
+    'Screens, navigation and interaction on iPad.',
     'Screens, navigation and interaction on iPad.',
     [web + 'App.vue', web + 'styles.css']
   ),
   node(
     'agents',
     'root',
-    'Agentensystem',
     'Agent system',
-    'Aufträge ausführen, fortsetzen und gemeinsam bearbeiten.',
+    'Agent system',
+    'Run, resume and delegate coding tasks.',
     'Run, resume and delegate coding tasks.',
     [server + 'runner/service.ts', server + 'durable/manager.ts']
   ),
   node(
     'models',
     'root',
-    'Lokale KI',
     'Local AI',
-    'Modellbetrieb, Diktieren und Verbindung zum Agenten.',
+    'Local AI',
+    'Model operation, dictation and the agent connection.',
     'Model operation, dictation and the agent connection.',
     [server + 'durable/model.ts', server + 'engine/service.ts']
   ),
   node(
     'operations',
     'root',
-    'Daten & Betrieb',
     'Data & operations',
-    'Gespeicherte Arbeit, Anmeldung und Updates.',
+    'Data & operations',
+    'Persisted work, sign-in and updates.',
     'Persisted work, sign-in and updates.',
     [server + 'runner/task-store.ts', server + 'auth/routes.ts']
   ),
   node(
     'projects',
     'interface',
-    'Projektübersicht',
     'Project overview',
-    'Projekte erkennen, auswählen und räumlich erkunden.',
+    'Project overview',
+    'Recognize, select and explore projects.',
     'Recognize, select and explore projects.',
     [web + 'components/agent/AgentProjectBrowser.vue'],
     'projects'
@@ -93,9 +93,9 @@ const definitions: ArchitectureNode[] = [
   node(
     'task',
     'interface',
-    'Aufgabenansicht',
     'Task screen',
-    'Die laufende Arbeit lesen und direkt beeinflussen.',
+    'Task screen',
+    'Read ongoing work and steer it directly.',
     'Read ongoing work and steer it directly.',
     [web + 'components/AgentCockpit.vue'],
     'task'
@@ -103,9 +103,9 @@ const definitions: ArchitectureNode[] = [
   node(
     'monitoring',
     'interface',
-    'Betriebsübersicht',
     'Monitoring screen',
-    'Modellstatus und Auslastung im Blick behalten.',
+    'Monitoring screen',
+    'Keep model status and utilization in view.',
     'Keep model status and utilization in view.',
     [web + 'App.vue', web + 'components/EngineControls.vue'],
     'overview'
@@ -113,72 +113,72 @@ const definitions: ArchitectureNode[] = [
   node(
     'composer',
     'task',
-    'Nachrichteneingabe',
     'Message composer',
-    'Text, Sprache und Bilder an den Agenten senden.',
+    'Message composer',
+    'Send text, speech and images to the agent.',
     'Send text, speech and images to the agent.',
     [web + 'components/agent/AgentTaskInput.vue', web + 'components/agent/AgentPendingMessages.vue']
   ),
   node(
     'review',
     'task',
-    'Änderungsprüfung',
     'Code review',
-    'Ergebnisse pro Datei prüfen und übernehmen.',
+    'Code review',
+    'Review and accept results file by file.',
     'Review and accept results file by file.',
     [web + 'components/agent/AgentResultPanel.vue', web + 'components/agent/AgentDiffView.vue']
   ),
   node(
     'execution',
     'agents',
-    'Auftragsausführung',
     'Task execution',
-    'Gespräche und Werkzeuge über Neustarts hinweg fortsetzen.',
+    'Task execution',
+    'Resume conversations and tools across restarts.',
     'Resume conversations and tools across restarts.',
     [server + 'durable/manager.ts', server + 'durable/tools.ts']
   ),
   node(
     'subagents',
     'execution',
-    'Subagenten',
     'Subagents',
-    'Teilaufgaben delegieren und Berichte zusammenführen.',
+    'Subagents',
+    'Delegate subtasks and integrate their reports.',
     'Delegate subtasks and integrate their reports.',
     [server + 'durable/subagents.ts', web + 'lib/agent-conversations.ts']
   ),
   node(
     'isolation',
     'agents',
-    'Arbeitsumgebung',
     'Work environment',
-    'Code und Werkzeuge in der bestehenden Sandbox ausführen.',
+    'Work environment',
+    'Run code and tools in the existing sandbox.',
     'Run code and tools in the existing sandbox.',
     [server + 'durable/environment.ts', 'dashboard/packages/runner/src/launcher.ts']
   ),
   node(
     'inference',
     'models',
-    'Modellverbindung',
     'Model connection',
-    'Den lokalen Modellserver verbinden und steuern.',
+    'Model connection',
+    'Connect and control the local model server.',
     'Connect and control the local model server.',
     [server + 'durable/model.ts', server + 'engine/service.ts']
   ),
   node(
     'speech',
     'models',
-    'Spracheingabe',
     'Dictation',
-    'Aufnahmen über die lokale CPU transkribieren.',
+    'Dictation',
+    'Transcribe recordings on the local CPU.',
     'Transcribe recordings on the local CPU.',
     [server + 'speech/service.ts', web + 'components/agent/AgentDictation.vue']
   ),
   node(
     'storage',
     'operations',
-    'Aufgabenspeicher',
     'Task storage',
-    'Aufträge, Ergebnisse und Zustellung dauerhaft speichern.',
+    'Task storage',
+    'Persist tasks, results and message delivery.',
     'Persist tasks, results and message delivery.',
     [server + 'runner/task-store.ts']
   ),
@@ -187,7 +187,7 @@ const definitions: ArchitectureNode[] = [
     'operations',
     'Updates',
     'Updates',
-    'Geprüfte Ergebnisse bauen und gezielt aktivieren.',
+    'Build reviewed results and activate them deliberately.',
     'Build reviewed results and activate them deliberately.',
     ['dashboard/ops/build-release-artifact.ts', web + 'components/agent/AgentReleasePanel.vue']
   ),
@@ -265,7 +265,7 @@ function directoryNodes(name: string, files: string[]): ArchitectureNode[] {
     undefined,
     name,
     name,
-    'Dateibereiche dieses Projekts. Eine fachliche Zuordnung ist noch offen.',
+    'File areas of this project. Functional mapping has not been authored yet.',
     'File areas of this project. Functional mapping has not been authored yet.',
     safe.filter((path) => !path.includes('/')).slice(0, 24)
   );
@@ -282,7 +282,7 @@ function directoryNodes(name: string, files: string[]): ArchitectureNode[] {
         'root',
         directory,
         directory,
-        'Aus dem Git-Verzeichnis abgeleitet.',
+        'Derived from the Git directory.',
         'Derived from the Git directory.',
         safe.filter((path) => path.startsWith(`${directory}/`)).slice(0, 24)
       )

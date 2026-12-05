@@ -26,9 +26,7 @@ assert.equal(
   'Production agent active.'
 );
 production.close();
-const config = loadRunnerConfig(
-  parseEnv(readFileSync('data/runner.env', 'utf8'))
-);
+const config = loadRunnerConfig(parseEnv(readFileSync('data/runner.env', 'utf8')));
 assert.equal(config.model, 'Qwen3.8-27B');
 const tasks = new AgentTaskStore(join(root, 'tasks.sqlite'));
 const project = tasks.registerProject({
@@ -55,7 +53,7 @@ const snapshot = AgentRunSnapshotSchema.parse({
       id: randomUUID(),
       kind: 'task',
       title: 'User decision',
-      text: 'Explizite Projektentscheidung: SQL-Tabellennamen stehen im Plural und verwenden snake_case. Das gilt nur für dieses Projekt.',
+      text: 'Explicit project decision: SQL table names are plural and use snake_case. This applies only to this project.',
       at: new Date().toISOString(),
       state: 'complete',
     },
@@ -72,7 +70,7 @@ const snapshot = AgentRunSnapshotSchema.parse({
       id: randomUUID(),
       kind: 'assistant',
       title: 'Agent',
-      text: 'Die Tabellen users und order_items entsprechen der ausdrücklichen Benennungsregel.',
+      text: 'The users and order_items tables follow the explicit naming rule.',
       at: new Date().toISOString(),
       state: 'complete',
     },

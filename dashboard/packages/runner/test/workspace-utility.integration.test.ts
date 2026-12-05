@@ -418,7 +418,7 @@ describe.runIf(
         editPaths: ['.'],
         checks: [],
       })
-    ).rejects.toThrow('nicht alle Merge-Konflikte aufgelöst');
+    ).rejects.toThrow('did not resolve and stage all merge conflicts');
 
     writeFileSync(join(resolution.path, 'README.md'), '# Target and agent result\n');
     execFileSync('/usr/bin/git', ['-C', resolution.path, 'add', 'README.md']);
@@ -488,7 +488,7 @@ describe.runIf(
         },
         workspace.path
       )
-    ).rejects.toThrow('Ergebnis kollidiert mit Änderungen im Zielbranch');
+    ).rejects.toThrow('The result conflicts with changes on the target branch');
     expect(readFileSync(join(repository, 'README.md'), 'utf8')).toBe('# Before other\n');
     expect(
       execFileSync('/usr/bin/git', ['-C', repository, 'rev-parse', 'HEAD'], {
@@ -554,7 +554,7 @@ describe.runIf(
         },
         workspace.path
       )
-    ).rejects.toThrow('nicht übernommene Änderungen');
+    ).rejects.toThrow('uncommitted changes');
     expect(
       execFileSync('/usr/bin/git', ['-C', repository, 'rev-parse', 'HEAD'], {
         encoding: 'utf8',

@@ -166,7 +166,7 @@ describe('VllmCollector', () => {
 
     expect(h.snapshots).toHaveLength(1);
     expect(h.snapshots[0]?.sourceStatus).toBe('error');
-    expect(h.snapshots[0]?.sourceMessage).toContain('Metrikquelle nicht erreichbar');
+    expect(h.snapshots[0]?.sourceMessage).toContain('Metrics source unreachable');
     expect(h.snapshots[0]?.requests).toBeUndefined(); // no data was ever seen
     expect(h.collector.healthCheck().status).toBe('error');
   });
@@ -199,7 +199,7 @@ describe('VllmCollector', () => {
     expect(h.snapshots).toHaveLength(1);
     expect(h.snapshots[0]).toMatchObject({
       sourceStatus: 'error',
-      sourceMessage: 'Metrikquelle liefert Werte außerhalb des Datenvertrags',
+      sourceMessage: 'Metrics source returned values outside the data contract',
     });
     expect(h.snapshots[0]?.requests).toBeUndefined();
     expect(h.collector.healthCheck().status).toBe('error');
@@ -215,7 +215,7 @@ describe('VllmCollector', () => {
     await h.collector.scrapeOnce(); // timeoutMs is 100 ms in the harness
 
     expect(h.snapshots[0]?.sourceStatus).toBe('error');
-    expect(h.snapshots[0]?.sourceMessage).toContain('timeout nach 100 ms');
+    expect(h.snapshots[0]?.sourceMessage).toContain('timed out after 100 ms');
     expect(h.collector.healthCheck().status).toBe('error');
   });
 
@@ -232,7 +232,7 @@ describe('VllmCollector', () => {
     );
     await h.collector.scrapeOnce();
     expect(h.snapshots[0]?.sourceStatus).toBe('error');
-    expect(h.snapshots[0]?.sourceMessage).toContain('keine auswertbaren Seren');
+    expect(h.snapshots[0]?.sourceMessage).toContain('no usable series');
   });
 
   it('marks the source as stale once the last success ages out, keeping last values', async () => {
@@ -245,7 +245,7 @@ describe('VllmCollector', () => {
     expect(h.snapshots).toHaveLength(2);
     const stale = h.snapshots[1];
     expect(stale?.sourceStatus).toBe('stale');
-    expect(stale?.sourceMessage).toContain('Metrikquelle nicht erreichbar');
+    expect(stale?.sourceMessage).toContain('Metrics source unreachable');
     // Last known values survive the failure; the timestamp keeps the last success.
     expect(stale?.requests).toEqual({ running: 1, waiting: 0 });
     expect(stale?.timestamp).toBe(new Date(T0).toISOString());

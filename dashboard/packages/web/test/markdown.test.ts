@@ -4,12 +4,12 @@ import { renderAgentMarkdown } from '../src/lib/markdown.js';
 describe('agent Markdown rendering', () => {
   it('renders common Markdown used by final agent responses', () => {
     const rendered = renderAgentMarkdown(
-      '# Ergebnis\n\n- **Fertig**\n- [Datei](https://example.com/file)\n\n```ts\nconst ok = true;\n```'
+      '# Result\n\n- **Done**\n- [File](https://example.com/file)\n\n```ts\nconst ok = true;\n```'
     );
 
     // Agent headings stay visually distinct without competing with the page heading hierarchy.
-    expect(rendered).toContain('<p class="markdown-heading markdown-heading-2">Ergebnis</p>');
-    expect(rendered).toContain('<strong>Fertig</strong>');
+    expect(rendered).toContain('<p class="markdown-heading markdown-heading-2">Result</p>');
+    expect(rendered).toContain('<strong>Done</strong>');
     expect(rendered).toContain('href="https://example.com/file"');
     expect(rendered).toContain('target="_blank"');
     expect(rendered).toContain('rel="noopener noreferrer"');

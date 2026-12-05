@@ -10,5 +10,5 @@ export function isRunStorageBudgetError(error: unknown): error is Error {
 export function imageStorageFailureReason(error: unknown): string {
   return error instanceof Error && error.name === 'TaskStoreError'
     ? error.message.slice(0, 512)
-    : 'Das Bild konnte nicht dauerhaft gespeichert werden.';
+    : 'The image could not be saved permanently.';
 }

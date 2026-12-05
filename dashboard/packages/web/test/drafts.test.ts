@@ -19,12 +19,12 @@ afterEach(() => {
 describe('agent input drafts', () => {
   it('keeps drafts per task and mode without mixing them', () => {
     writeAgentDraft(taskId, 'steer', 'Korrigiere den Pfad');
-    writeAgentDraft(taskId, 'continue', 'Füge einen Test hinzu');
+    writeAgentDraft(taskId, 'continue', 'Add a test');
     const other = '22222222-2222-4222-8222-222222222222';
     writeAgentDraft(other, 'steer', 'Anderes Projekt');
 
     expect(readAgentDraft(taskId, 'steer')).toBe('Korrigiere den Pfad');
-    expect(readAgentDraft(taskId, 'continue')).toBe('Füge einen Test hinzu');
+    expect(readAgentDraft(taskId, 'continue')).toBe('Add a test');
     expect(readAgentDraft(other, 'steer')).toBe('Anderes Projekt');
     expect(readAgentDraft(taskId, 'answer')).toBeUndefined();
     expect(localStorage.getItem(agentDraftKey(taskId, 'followup'))).toBeNull();

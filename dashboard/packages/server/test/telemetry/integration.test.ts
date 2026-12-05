@@ -20,7 +20,7 @@ import {
   type TelemetryFixtureValues,
 } from './fixtures.js';
 
-const GPU = { available: false as const, reason: 'Integrationstest: GPU ausgeblendet' };
+const GPU = { available: false as const, reason: 'Integration test: GPU hidden' };
 
 const fixtureBase: TelemetryFixtureValues = {
   running: 2,

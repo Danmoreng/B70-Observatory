@@ -46,7 +46,7 @@ it.each(['persistence', 'storage_budget'] as const)(
     await seed.close(context);
     const reason =
       code === 'storage_budget'
-        ? 'Speicherbudget des Laufs erreicht: 2048 MiB Budget.'
+        ? 'Run storage budget reached: 2048 MiB budgeted.'
         : 'Image rejected: invalid PNG header';
     const closeEnvironment = vi.fn(async () => {});
     const manager = new DurableAgentManager({
@@ -79,7 +79,7 @@ it.each(['persistence', 'storage_budget'] as const)(
         await vi.waitFor(() => expect(manager.snapshot().status).toBe('settled'));
       }
       expect(
-        manager.snapshot().timeline.find((item) => item.title === 'Bild nicht gespeichert')?.text
+        manager.snapshot().timeline.find((item) => item.title === 'Image not saved')?.text
       ).toBe(reason);
     } finally {
       await manager.close();

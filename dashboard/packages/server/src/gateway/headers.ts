@@ -4,8 +4,8 @@ import { RequestOriginSchema, type RequestOrigin } from '../db/contracts.js';
 /**
  * Request headers that the gateway forwards to the upstream, verbatim.
  *
- * This is a deliberately tight allowlist (project brief: "Header dürfen nur
- * über eine enge Allowlist behandelt werden"):
+ * This is a deliberately tight allowlist (project brief: "headers must be handled through
+ * a narrow allowlist"):
  *
  * - `authorization`: the client's credential for the upstream. It is
  *   forwarded (vLLM deployments may require one) but is **never** logged,

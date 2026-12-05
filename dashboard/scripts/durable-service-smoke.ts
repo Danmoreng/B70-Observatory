@@ -112,8 +112,8 @@ try {
   });
   const first = await runner.service.start({
     projectId: project.id,
-    name: 'Dauerhaftes Gespräch prüfen',
-    task: 'Lies README.md. Stelle danach mit ask_user die Frage: Welches Suffix soll ich an das Projektwort anhängen?',
+    name: 'Verify durable conversation',
+    task: 'Read README.md. Then use ask_user to ask: What suffix should I append to the project word?',
   });
   const taskId = (await runner.service.listTasks()).items.find(
     (task) => task.latestRun.id === first.runId
@@ -124,7 +124,7 @@ try {
     taskId,
     questionId: question.openQuestion.id,
     answer:
-      'Hänge -OK an und schreibe das Ergebnis in proof.txt. Das Projektwort sollst du aus unserem Gespräch kennen.',
+      'Append -OK and write the result to proof.txt. Recall the project word from our conversation.',
     expectedTaskVersion: question.task.version,
     idempotencyKey: randomUUID(),
   });
@@ -147,7 +147,7 @@ try {
     taskId,
     idempotencyKey: randomUUID(),
     message:
-      'Führe genau einmal mit bash aus: printf "einmal\\n" >> counter.txt; sleep 20. Wiederhole diesen Befehl auch nach einer Unterbrechung niemals. Danach prüfe counter.txt und melde die Zeilenanzahl.',
+      'Run this in bash exactly once: printf "once\\n" >> counter.txt; sleep 20. Never repeat the command, even after an interruption. Then check counter.txt and report the line count.',
   });
   const deadline = Date.now() + 90_000;
   while (Date.now() < deadline) {
@@ -158,7 +158,7 @@ try {
     }
     await new Promise((r) => setTimeout(r, 100));
   }
-  assert.equal((await readFile(join(binding.path, 'counter.txt'), 'utf8')).trim(), 'einmal');
+  assert.equal((await readFile(join(binding.path, 'counter.txt'), 'utf8')).trim(), 'once');
   crashNextClose = process.env.B70_SMOKE_BUNDLED === '1';
   await runner.service.close();
   await runner.relay.close();
@@ -169,7 +169,7 @@ try {
   assert.equal(recovered.task.latestRun.id, next.runId, 'Recovery must retain the same run');
   assert.equal(
     (await readFile(join(binding.path, 'counter.txt'), 'utf8')).trim(),
-    'einmal',
+    'once',
     'Interrupted unsafe command must not replay'
   );
   const afterBinding = JSON.parse(await readFile(bindingPath, 'utf8')) as { path: string };
@@ -178,8 +178,7 @@ try {
   await runner.service.continueTask({
     taskId,
     idempotencyKey: randomUUID(),
-    message:
-      'Führe mit bash aus: touch steering-ready; sleep 10. Danach warte auf neue Anweisungen.',
+    message: 'Run this in bash: touch steering-ready; sleep 10. Then wait for new instructions.',
   });
   const steeringDeadline = Date.now() + 60_000;
   while (Date.now() < steeringDeadline) {
@@ -193,7 +192,7 @@ try {
   }
   const active = await runner.service.getTask(taskId);
   const steeringText =
-    'Neue Anweisung: Schreibe Steuerung77 in steering.txt und beende dann den Auftrag.';
+    'New instruction: Write Steering77 to steering.txt and then finish the task.';
   const steered = await runner.service.steer({
     runId: active.task.latestRun.id,
     expectedRunVersion: active.task.latestRun.version,
@@ -206,7 +205,7 @@ try {
     'Undelivered message must not be inserted early'
   );
   const steeringDone = await waitFor(taskId, ['completed']);
-  assert.match(await readFile(join(binding.path, 'steering.txt'), 'utf8'), /Steuerung77/);
+  assert.match(await readFile(join(binding.path, 'steering.txt'), 'utf8'), /Steering77/);
   assert.ok(
     steeringDone.steering.at(-1)?.confirmedAt,
     'Steering delivery must be confirmed at the committed input'
@@ -226,7 +225,7 @@ try {
     taskId,
     idempotencyKey: randomUUID(),
     message:
-      'Führe genau einmal mit bash aus: printf "einmal\\n" >> paused-counter.txt; sleep 20. Wiederhole den Schreibbefehl niemals.',
+      'Run this in bash exactly once: printf "once\\n" >> paused-counter.txt; sleep 20. Never repeat the write command.',
   });
   const pauseDeadline = Date.now() + 60_000;
   while (Date.now() < pauseDeadline) {
@@ -260,10 +259,10 @@ try {
     taskId,
     idempotencyKey: randomUUID(),
     message:
-      'Setze fort. Lies nur paused-counter.txt, bestätige die Zeilenanzahl und beende den Auftrag. Führe den alten Schreibbefehl nicht erneut aus.',
+      'Resume. Read only paused-counter.txt, confirm the line count, and finish the task. Do not run the previous write command again.',
   });
   await waitFor(taskId, ['completed']);
-  assert.equal((await readFile(join(binding.path, 'paused-counter.txt'), 'utf8')).trim(), 'einmal');
+  assert.equal((await readFile(join(binding.path, 'paused-counter.txt'), 'utf8')).trim(), 'once');
   console.log(
     JSON.stringify({
       passed: true,

@@ -95,7 +95,7 @@ const snapshot = AgentRunSnapshotSchema.parse({
   status: 'running',
   runId,
   name: task.title,
-  task: 'Teste die bestehende Vue-/Three.js-Oberfläche im sichtbaren Test-Desktop.',
+  task: 'Test the existing Vue and Three.js interface on the visible test desktop.',
   sequence: 1,
   startedAt: now,
   pendingSteering: 0,

@@ -141,7 +141,7 @@ describe('isolated desktop tools', () => {
   it('serializes competing calls and consumes each observed snapshot once', async () => {
     const { session, backend, start } = fixture();
     const token = snapshot(await start());
-    const args = { action: 'type', snapshot: token, text: 'Grüße aus Köln' };
+    const args = { action: 'type', snapshot: token, text: 'Hello from Montréal' };
     const results = await Promise.all([session.call('action', args), session.call('action', args)]);
     expect(results[0]!.isError).toBeUndefined();
     expect(results[1]!.isError).toBe(true);

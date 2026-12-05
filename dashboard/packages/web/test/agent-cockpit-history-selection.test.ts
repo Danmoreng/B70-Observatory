@@ -82,7 +82,7 @@ const idle = AgentRunSnapshotSchema.parse({
 function taskSummary(id: string, runId: string, version: number) {
   return {
     id,
-    title: id === taskA ? 'Aufgabe A' : 'Aufgabe B',
+    title: id === taskA ? 'Task A' : 'Task B',
     status: 'open' as const,
     version,
     createdAt: '2026-09-13T09:00:00.000Z',

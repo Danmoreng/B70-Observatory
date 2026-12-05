@@ -192,7 +192,7 @@ export async function fetchHealth(options: HealthFetchOptions = {}): Promise<Hea
         // Non-contract error body: fall back to the bare status code.
       }
       throw new HealthFetchError(
-        `Keine Verbindung zum Backend (HTTP ${response.status}${detail})`,
+        `No connection to the backend (HTTP ${response.status}${detail})`,
         'http',
         response.status
       );
@@ -204,7 +204,7 @@ export async function fetchHealth(options: HealthFetchOptions = {}): Promise<Hea
       data = JSON.parse(text);
     } catch {
       throw new HealthFetchError(
-        'Keine Verbindung zum Backend (Antwort ist kein JSON-Dokument)',
+        'No connection to the backend (response is not JSON)',
         'invalid_payload'
       );
     }
@@ -212,7 +212,7 @@ export async function fetchHealth(options: HealthFetchOptions = {}): Promise<Hea
       return parseHealthPayload(data);
     } catch {
       throw new HealthFetchError(
-        'Keine Verbindung zum Backend (Antwort verletzt das API-Vertragsschema)',
+        'No connection to the backend (response does not match the API schema)',
         'invalid_payload'
       );
     }
@@ -361,7 +361,7 @@ export function subscribeHealth(
       } catch {
         handlers.onError?.(
           new HealthFetchError(
-            'Live-Antwort verletzt das API-Vertragsschema.',
+            'Live-response does not match the API schema.',
             'invalid_payload',
             undefined,
             name

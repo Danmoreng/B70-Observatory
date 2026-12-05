@@ -150,7 +150,7 @@ input.on('line', async (line) => {
         if (isTitle) titleRequests += 1;
         response.writeHead(200, { 'content-type': 'application/json' });
         response.end(
-          JSON.stringify({ choices: isTitle ? [{ message: { content: 'README prüfen' } }] : [] })
+          JSON.stringify({ choices: isTitle ? [{ message: { content: 'Review README' } }] : [] })
         );
       });
     });
@@ -195,13 +195,13 @@ input.on('line', async (line) => {
         });
         await eventually(async () => (await client.listTasks()).activeTaskIds.length === 2);
         await eventually(async () =>
-          (await client.listTasks()).items.some((task) => task.title === 'README prüfen')
+          (await client.listTasks()).items.some((task) => task.title === 'Review README')
         );
         const activeTasks = await client.listTasks();
         expect(activeTasks.activeTaskIds).toHaveLength(2);
         expect(activeTasks.items.map((task) => task.title).sort()).toEqual([
           'Parallel README',
-          'README prüfen',
+          'Review README',
         ]);
         const queued = await client.start({
           task: 'Inspect the committed README after a slot is free',
@@ -213,7 +213,7 @@ input.on('line', async (line) => {
           (await client.listTasks()).items.find((task) => task.title === 'Queued README')?.latestRun
             .status
         ).toBe('queued');
-        const first = activeTasks.items.find((task) => task.title === 'README prüfen')!;
+        const first = activeTasks.items.find((task) => task.title === 'Review README')!;
         const firstSteering = await client.getTask(first.id);
         await client.steer({
           runId: first.latestRun.id,

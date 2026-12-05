@@ -51,7 +51,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
  if (command.type === 'prompt') {
   console.log(JSON.stringify({ type: 'agent_start' }));
   writeFileSync('/workspace/index.html', '<!doctype html><html><meta name="viewport" content="width=device-width,initial-scale=1"><title>App QA</title><h1>App aus dem Dashboard</h1><p>GUI und Sandbox funktionieren.</p></html>');
-  console.log(JSON.stringify({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: 'App erstellt. Über App starten ausprobieren.' }], stopReason: 'stop' } }));
+  console.log(JSON.stringify({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: 'App created. Try it using Start app.' }], stopReason: 'stop' } }));
   console.log(JSON.stringify({ type: 'agent_settled' }));
  }
 });

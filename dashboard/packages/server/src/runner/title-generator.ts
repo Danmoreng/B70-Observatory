@@ -21,11 +21,11 @@ const MAX_TITLE_LENGTH = 60;
 
 function titlePrompt(taskText: string): string {
   return [
-    'Erzeuge einen kurzen, beschreibenden Titel für die folgende Aufgabenbeschreibung.',
-    'Der Titel muss höchstens 60 Zeichen lang sein, ein Nomen oder Verb am Anfang haben und den Kern der Aufgabe wiedergeben.',
-    'Antworte ausschließlich mit dem Titel selbst – ohne Anführungszeichen, ohne Gedankenstrich, ohne Punkt am Ende und ohne weitere Erklärungen.',
+    'Generate a short, descriptive title for the following task.',
+    'The title must be at most 60 characters long, start with a noun or verb, and capture the main point of the task.',
+    'Return only the title, with no quotation marks, dash, trailing period, or explanation.',
     '',
-    `Aufgabenbeschreibung:\n${taskText.slice(0, MAX_TASK_CHARS)}`,
+    `Task description:\n${taskText.slice(0, MAX_TASK_CHARS)}`,
   ].join('\n');
 }
 
@@ -82,7 +82,7 @@ export function generateTaskTitle(
     reasoning_effort: 'none',
     chat_template_kwargs: { enable_thinking: false },
     messages: [
-      { role: 'system', content: 'Du gibst knappe, treffende Titel. Keine Erklärungen.' },
+      { role: 'system', content: 'Write concise, accurate titles without explanations.' },
       { role: 'user', content: titlePrompt(taskText) },
     ],
   });

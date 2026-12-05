@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
+import { tsImport } from 'tsx/esm/api';
 import { buildApp } from '../packages/server/dist/app.js';
 import { loadServerConfig } from '../packages/server/dist/config.js';
 import { loadRunnerConfig } from '../packages/server/dist/runner/config.js';
@@ -12,6 +13,7 @@ import { IsolatedAgentService } from '../packages/server/dist/runner/service.js'
 import { AgentTaskStore } from '../packages/server/dist/runner/task-store.js';
 import { openBrowser, until } from './lib/browser-cdp.mjs';
 
+const { translations } = await tsImport('../packages/web/src/lib/translations.ts', import.meta.url);
 const output = resolve(process.argv[2] ?? 'build/task-queue-acceptance');
 mkdirSync(output, { recursive: true });
 const root = mkdtempSync(join(tmpdir(), 'b70-queue-browser-'));
@@ -128,7 +130,7 @@ try {
         `localStorage.setItem('observatory.locale', ${JSON.stringify(locale)})`
       );
       await browser.send('Page.reload');
-      const label = locale === 'de' ? 'Wartenden Task abbrechen' : 'Cancel waiting task';
+      const label = translations[locale]['agent.cancelQueued'];
       await until(
         () => browser.evaluate(`document.body.innerText.includes(${JSON.stringify(label)})`),
         'Queued cancellation missing'
@@ -138,7 +140,7 @@ try {
         await browser.evaluate(
           "document.querySelector('.timeline-item strong').textContent.trim()"
         ),
-        locale === 'de' ? 'Aufgabe' : 'Task'
+        translations[locale]['agent.task']
       );
       await until(
         () =>
@@ -152,7 +154,10 @@ try {
         true
       );
       await until(
-        () => browser.evaluate(`document.querySelector('.workbench-task-title')?.textContent.trim() === ${JSON.stringify('Waiting browser task ' + locale)}`),
+        () =>
+          browser.evaluate(
+            `document.querySelector('.workbench-task-title')?.textContent.trim() === ${JSON.stringify('Waiting browser task ' + locale)}`
+          ),
         'Current queued task missing from the breadcrumb'
       );
       await browser.capture(join(output, `queue-${locale}-${width}.png`));
@@ -236,7 +241,7 @@ try {
         `queued status and cancellation at ${locale}/${width}px, no live composer or horizontal overflow`
       );
     }
-    const label = locale === 'de' ? 'Wartenden Task abbrechen' : 'Cancel waiting task';
+    const label = translations[locale]['agent.cancelQueued'];
     await browser.evaluate(
       `Array.from(document.querySelectorAll('button')).find(button => button.textContent.trim() === ${JSON.stringify(label)}).click()`
     );

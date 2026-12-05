@@ -15,7 +15,7 @@ type ExtensionApi = {
  * Only the model projection is trimmed; the durable transcript stays complete.
  */
 const IMAGE_CONTEXT_NOTE =
-  'Ältere Bildantwort aus dem Modellkontext entfernt. Das Bild bleibt in der Dashboard-Historie gespeichert.';
+  'An older image response was removed from the model context. The image remains in the dashboard history.';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -63,14 +63,14 @@ export default function cockpitExtension(pi: ExtensionApi): void {
   if (process.env.B70_RUN_MODE === 'review') {
     pi.registerTool({
       name: 'submit_review',
-      label: 'Review abschließen',
+      label: 'Submit review',
       description:
-        'Speichere den abschließenden strukturierten Reviewbericht. Rufe das Tool genau einmal auf und beende danach den Lauf.',
+        'Save the final structured review report. Call this tool exactly once and then end the run.',
       parameters: {
         '~kind': 'Object',
         type: 'object',
         properties: {
-          summary: { '~kind': 'String', type: 'string', description: 'Knappe Gesamtbewertung.' },
+          summary: { '~kind': 'String', type: 'string', description: 'Brief overall assessment.' },
           findings: {
             '~kind': 'Array',
             type: 'array',
@@ -112,7 +112,7 @@ export default function cockpitExtension(pi: ExtensionApi): void {
           content: [
             {
               type: 'text',
-              text: 'Der strukturierte Reviewbericht wurde gespeichert. Beende den Lauf jetzt.',
+              text: 'The structured review report was saved. End the run now.',
             },
           ],
           details: { findings: params.findings.length, stored: true },
@@ -124,9 +124,9 @@ export default function cockpitExtension(pi: ExtensionApi): void {
 
   pi.registerTool({
     name: 'ask_user',
-    label: 'Rückfrage',
+    label: 'Ask a question',
     description:
-      'Stelle genau eine notwendige Rückfrage. Rufe das Tool auf und beende danach sofort den aktuellen Lauf.',
+      'Ask exactly one necessary follow-up question. Call this tool and then immediately end the current run.',
     parameters: {
       '~kind': 'Object',
       type: 'object',
@@ -134,7 +134,7 @@ export default function cockpitExtension(pi: ExtensionApi): void {
         question: {
           '~kind': 'String',
           type: 'string',
-          description: 'Eine konkrete Rückfrage an den Nutzer.',
+          description: 'A specific question for the user.',
         },
       },
       required: ['question'],
@@ -144,7 +144,7 @@ export default function cockpitExtension(pi: ExtensionApi): void {
     async execute(_toolCallId: string, params: { question: string }) {
       const question = params.question.trim().slice(0, 16_384);
       if (question.length === 0) {
-        return { content: [{ type: 'text', text: 'Die Rückfrage darf nicht leer sein.' }] };
+        return { content: [{ type: 'text', text: 'The question must not be empty.' }] };
       }
       await writeFile('/workspace/.b70-question.json', JSON.stringify({ version: 1, question }), {
         encoding: 'utf8',
@@ -155,7 +155,7 @@ export default function cockpitExtension(pi: ExtensionApi): void {
         content: [
           {
             type: 'text',
-            text: 'Die Rückfrage wurde gespeichert. Beende den Lauf jetzt ohne weitere Toolaufrufe.',
+            text: 'The question was saved. End the run now without calling any more tools.',
           },
         ],
         details: { question, waiting: true },

@@ -126,7 +126,7 @@ function browserKey(input: string | undefined) {
     if (digit) return { key: digit, code: `Digit${digit}`, keyCode: digit.charCodeAt(0) };
   }
   throw new BrowserInputError(
-    'Ungültige Taste. Verwende einen Buchstaben, eine Ziffer, KeyW, Digit0, Space, eine Pfeiltaste oder eine Taste wie Enter.',
+    'Invalid key. Use a letter, a digit, KeyW, Digit0, Space, an arrow key, or a key such as Enter.',
     'invalid_key'
   );
 }
@@ -163,20 +163,22 @@ export function validatePreviewUrl(raw: string): string {
   try {
     url = new URL(raw);
   } catch {
-    throw new BrowserInputError('Die Vorschau-URL ist keine gültige URL.');
+    throw new BrowserInputError('The preview URL is invalid.');
   }
   if (url.protocol !== 'http:') {
-    throw new BrowserInputError('Nur http-Vorschauen auf dem isolierten Loopback sind erlaubt.');
+    throw new BrowserInputError(
+      'Only HTTP previews on the isolated loopback interface are allowed.'
+    );
   }
   const host = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
   if (!ALLOWED_HOSTS.has(host)) {
-    throw new BrowserInputError('Die Vorschau muss unter 127.0.0.1, localhost oder [::1] laufen.');
+    throw new BrowserInputError('The preview must run on 127.0.0.1, localhost, or [::1].');
   }
   if (url.username !== '' || url.password !== '') {
-    throw new BrowserInputError('Die Vorschau-URL darf keine Zugangsdaten enthalten.');
+    throw new BrowserInputError('The preview URL must not contain credentials.');
   }
   if (BLOCKED_PORTS.has(url.port === '' ? 80 : Number(url.port))) {
-    throw new BrowserInputError('Der Inference-Brücken-Port ist keine Vorschau-Quelle.');
+    throw new BrowserInputError('The inference bridge port cannot serve as a preview source.');
   }
   return url.toString();
 }
@@ -208,11 +210,11 @@ function abortable<T>(
   label: string
 ): Promise<T> {
   if (signal === undefined) return promise;
-  if (signal.aborted) return Promise.reject(new BrowserError(`${label}: abgebrochen.`));
+  if (signal.aborted) return Promise.reject(new BrowserError(`${label}: cancelled.`));
   return new Promise<T>((resolvePromise, reject) => {
     const onAbort = (): void => {
       signal.removeEventListener('abort', onAbort);
-      reject(new BrowserError(`${label}: abgebrochen.`));
+      reject(new BrowserError(`${label}: cancelled.`));
     };
     signal.addEventListener('abort', onAbort, { once: true });
     promise.then(
@@ -231,7 +233,7 @@ function abortable<T>(
 function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(
-      () => reject(new BrowserError(`${label} time out nach ${ms} ms.`)),
+      () => reject(new BrowserError(`${label} timed out after ${ms} ms.`)),
       ms
     );
     timer.unref?.();
@@ -288,7 +290,7 @@ class CdpConnection {
       if (this.closed || this.transportError) return;
       this.buffer = Buffer.concat([this.buffer, chunk]);
       if (this.buffer.length > CdpConnection.MAX_FRAME_BYTES + 8 * 1024) {
-        this.fail(new BrowserError('Die CDP-Antwort überschreitet das Framing-Limit.'));
+        this.fail(new BrowserError('The CDP response exceeds the frame size limit.'));
         return;
       }
       this.drain();
@@ -299,19 +301,18 @@ class CdpConnection {
     this.processHandle.once('exit', () =>
       this.fail(
         new BrowserError(
-          'Der Browserprozess ist vor dem Abschluss beendet worden. ' +
+          'The browser process exited before the operation finished. ' +
             (this.processHandle.diagnostic?.() ?? '')
         )
       )
     );
     this.processHandle.once('error', () =>
-      this.fail(new BrowserError('Die Browser-Pipe ist nicht verfügbar.'))
+      this.fail(new BrowserError('The browser pipe is unavailable.'))
     );
   }
 
   send(method: string, params: Record<string, unknown> = {}, sessionId?: string): Promise<unknown> {
-    if (this.closed)
-      return Promise.reject(new BrowserError('Der Browser ist bereits geschlossen.'));
+    if (this.closed) return Promise.reject(new BrowserError('The browser is already closed.'));
     if (this.transportError) return Promise.reject(this.transportError);
     const id = ++this.nextId;
     const frame = JSON.stringify({
@@ -323,7 +324,7 @@ class CdpConnection {
     return new Promise<unknown>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        reject(new BrowserError(`CDP-Befehl ${method} hatte keine Antwort (Timeout).`));
+        reject(new BrowserError(`CDP command ${method} timed out waiting for a response.`));
       }, this.commandTimeoutMs);
       this.pending.set(id, { resolve, reject, timer });
       try {
@@ -332,7 +333,7 @@ class CdpConnection {
       } catch {
         clearTimeout(timer);
         this.pending.delete(id);
-        reject(new BrowserError('Die Browser-Kommandopipe ist nicht verfügbar.'));
+        reject(new BrowserError('The browser command pipe is unavailable.'));
       }
     });
   }
@@ -353,7 +354,7 @@ class CdpConnection {
     timeoutMs: number,
     matches: (params: Record<string, unknown>) => boolean = () => true
   ) {
-    if (this.closed) return Promise.reject(new BrowserError('Der Browser wurde geschlossen.'));
+    if (this.closed) return Promise.reject(new BrowserError('The browser was closed.'));
     if (this.transportError) return Promise.reject(this.transportError);
     const seen = this.events.find((event) => event.type === type && matches(event.params));
     if (seen) return Promise.resolve(seen.params);
@@ -378,7 +379,7 @@ class CdpConnection {
       const timer = setTimeout(
         () =>
           waiter.reject(
-            new BrowserEventTimeout(`Warten auf ${type} nach ${timeoutMs} ms abgelaufen.`)
+            new BrowserEventTimeout(`Timed out waiting for ${type} after ${timeoutMs} ms.`)
           ),
         timeoutMs
       );
@@ -398,7 +399,7 @@ class CdpConnection {
 
   close(): void {
     if (this.closed) return;
-    this.fail(new BrowserError('Der Browser wurde geschlossen.'));
+    this.fail(new BrowserError('The browser was closed.'));
     this.closed = true;
   }
 
@@ -464,7 +465,7 @@ class CdpConnection {
         const message =
           isObject(value.error) && typeof value.error.message === 'string'
             ? value.error.message
-            : 'CDP-Befehl fehlgeschlagen.';
+            : 'CDP command failed.';
         entry.reject(new BrowserError(message));
       } else {
         entry.resolve(value.result);
@@ -481,28 +482,28 @@ function navigationError(message: string, url: string) {
   const host = hostOf(url);
   if (/(?:ERR|NS_ERROR)_CONNECTION_REFUSED/.test(message))
     return new BrowserNavigationError(
-      `Kein Server erreichbar unter ${host}. Prüfe, ob der Vorschau-Server läuft und auf diesem Port lauscht.`,
+      `No server reachable at ${host}. Check that the preview server is running and listening on this port.`,
       'connection_refused'
     );
   if (/(?:ERR|NS_ERROR)_(?:TIMED_OUT|NET_TIMEOUT)/.test(message))
     return new BrowserNavigationError(
-      `Der Server unter ${host} antwortet nicht rechtzeitig. Prüfe die Server-Logs und den Port.`,
+      `The server at ${host} did not respond in time. Check the server logs and port.`,
       'connection_timeout'
     );
   if (/ERR_BLOCKED_BY_CLIENT|NS_ERROR_BLOCKED/.test(message))
     return new BrowserNavigationError(
-      `Die Anfrage oder eine Weiterleitung unter ${host} wurde von der Vorschau blockiert. Prüfe die lokale Vorschau-URL.`,
+      `The preview blocked the request or a redirect at ${host}. Check the local preview URL.`,
       'navigation_blocked'
     );
   return new BrowserNavigationError(
-    `Navigation unter ${host} fehlgeschlagen: ${message.slice(0, 250)}.`,
+    `Navigation at ${host} failed: ${message.slice(0, 250)}.`,
     'navigation_failed'
   );
 }
 
 function noPreview() {
   return new BrowserInputError(
-    'Keine Vorschau geöffnet. Starte den Vorschau-Server und öffne seine URL mit browser_open.',
+    'No preview is open. Start the preview server and open its URL with browser_open.',
     'preview_not_open'
   );
 }
@@ -594,7 +595,7 @@ export class BrowserSession {
   /** Launches the sandboxed browser and prepares one dedicated page. */
   async start(): Promise<void> {
     if (this.cdp !== undefined) return;
-    if (this.closed) throw new BrowserError('Die Browser-Instanz ist bereits geschlossen.');
+    if (this.closed) throw new BrowserError('The browser instance is already closed.');
     if (this.desktop) {
       this.display = await this.desktop.prepareBrowser();
       this.desktopGeneration = this.display.generation;
@@ -652,7 +653,7 @@ export class BrowserSession {
         'Browser-Start'
       ).then((result) => {
         if (!isObject(result) || typeof result.targetId !== 'string') {
-          throw new BrowserError('Der Browser hat kein Ziel erstellt.');
+          throw new BrowserError('The browser did not create a target.');
         }
         this.targetId = result.targetId;
       });
@@ -661,7 +662,7 @@ export class BrowserSession {
         flatten: true,
       });
       if (!isObject(attach) || typeof attach.sessionId !== 'string') {
-        throw new BrowserError('Die Browser-Seite konnte nicht angehängt werden.');
+        throw new BrowserError('Could not attach to the browser page.');
       }
       this.sessionId = attach.sessionId;
       await Promise.all([
@@ -700,7 +701,7 @@ export class BrowserSession {
     } catch (error) {
       await this.close();
       if (error instanceof Error) throw error;
-      throw new BrowserError('Der Browser konnte nicht gestartet werden.');
+      throw new BrowserError('Could not start the browser.');
     }
   }
 
@@ -723,7 +724,7 @@ export class BrowserSession {
     void command.catch((error) => {
       if (this.closed) return;
       this.fetchErrors.push(
-        `${url.slice(0, 200)}: ${error instanceof Error ? error.message.slice(0, 160) : 'unbekannter Fehler'}`
+        `${url.slice(0, 200)}: ${error instanceof Error ? error.message.slice(0, 160) : 'unknown error'}`
       );
     });
   }
@@ -732,9 +733,7 @@ export class BrowserSession {
   private ensureFetchHealthy(): void {
     if (this.fetchErrors.length > 0) {
       const details = this.fetchErrors.splice(0, 3).join(' · ');
-      throw new BrowserError(
-        `Die Vorschau-Netzwerkprüfung konnte nicht vollständig ausgeführt werden: ${details}`
-      );
+      throw new BrowserError(`Could not complete the preview network check: ${details}`);
     }
   }
 
@@ -769,7 +768,7 @@ export class BrowserSession {
 
   private async send(method: string, params: Record<string, unknown> = {}): Promise<unknown> {
     if (this.cdp === undefined || this.sessionId === undefined) {
-      throw new BrowserError('Der Browser ist nicht gestartet.');
+      throw new BrowserError('The browser has not started.');
     }
     return await this.cdp.send(method, params, this.sessionId);
   }
@@ -785,9 +784,9 @@ export class BrowserSession {
       viewport.height < 320 ||
       viewport.height > 8192
     )
-      throw new BrowserInputError('Ungültige Viewport-Größe (Breite 320–1920, Höhe 320–8192).');
+      throw new BrowserInputError('Invalid viewport size (width 320–1920, height 320–8192).');
     this.ensureFetchHealthy();
-    return await abortable(this.setViewport(viewport), signal, 'Vorschau-Größe ändern');
+    return await abortable(this.setViewport(viewport), signal, 'Resize preview');
   }
 
   private async setViewport(viewport: BrowserViewport): Promise<BrowserViewport> {
@@ -850,7 +849,7 @@ export class BrowserSession {
       if (result.errorText !== undefined)
         throw navigationError(String(result.errorText), normalized);
       if (result.isDownload === true)
-        throw navigationError('Die URL liefert einen Download statt einer Webseite', normalized);
+        throw navigationError('The URL returns a download instead of a web page', normalized);
       this.currentPageUrl = normalized;
       // Chrome omits loaderId for same-document navigation, such as a hash route.
       // Firefox's navigate command already waits for an interactive document.
@@ -859,7 +858,7 @@ export class BrowserSession {
       const title = await this.evaluate('document.title');
       return { url: normalized, title: typeof title === 'string' ? title.slice(0, 200) : '' };
     })();
-    return await abortable(operation, signal, 'Vorschau öffnen');
+    return await abortable(operation, signal, 'Open preview');
   }
 
   private async sendNavigation(method: string, url: string, params?: Record<string, unknown>) {
@@ -880,7 +879,7 @@ export class BrowserSession {
 
   private navigationTimeout(url: string) {
     return new BrowserNavigationError(
-      `Die Vorschau unter ${hostOf(url)} hat innerhalb von ${this.limits.navigationTimeoutMs} ms keinen interaktiven Seitenzustand bestätigt. Prüfe den aktuellen Seitenzustand mit browser_inspect und bei Bedarf die Server-Logs.`,
+      `The preview at ${hostOf(url)} did not reach an interactive state within ${this.limits.navigationTimeoutMs} ms. Check the current page with browser_inspect and consult the server logs if needed.`,
       'navigation_timeout'
     );
   }
@@ -909,13 +908,13 @@ export class BrowserSession {
     if (this.desktop) await this.send('Page.bringToFront');
     const inspection = ++nextInspection;
     const expression = buildInspectExpression(selector, this.controlStore, inspection);
-    const raw = await abortable(this.evaluate(expression), signal, 'Vorschau prüfen');
+    const raw = await abortable(this.evaluate(expression), signal, 'Inspect preview');
     if (isObject(raw) && raw.error === 'invalid_selector') throw invalidSelector();
     if (typeof raw !== 'string') {
-      throw new BrowserError('Die Seiteninspektion lieferte kein Ergebnis.');
+      throw new BrowserError('Page inspection returned no result.');
     }
     this.inspection = inspection;
-    return raw.length > 12_000 ? `${raw.slice(0, 12_000)}\n[ausgewertet, gekürzt]` : raw;
+    return raw.length > 12_000 ? `${raw.slice(0, 12_000)}\n[inspection output truncated]` : raw;
   }
 
   /** One bounded user action on the current page. */
@@ -924,7 +923,7 @@ export class BrowserSession {
     this.ensureFetchHealthy();
     this.desktop?.invalidateSnapshot();
     if (this.desktop) await this.send('Page.bringToFront');
-    return await abortable(this.performAction(action), signal, 'Vorschau-Aktion');
+    return await abortable(this.performAction(action), signal, 'Preview action');
   }
 
   private async performAction(action: BrowserAction): Promise<string> {
@@ -941,12 +940,10 @@ export class BrowserSession {
         await this.sendNavigation('Page.reload', this.currentPageUrl);
         if (this.engine === 'chromium') {
           if (!frame || typeof frame.id !== 'string')
-            throw new BrowserError(
-              'Der Browser konnte den Hauptframe der Vorschau nicht bestimmen.'
-            );
+            throw new BrowserError('The browser could not identify the main preview frame.');
           await this.waitForDocument(frame.id, (loader) => loader !== frame.loaderId);
         }
-        return 'Seite neu geladen.';
+        return 'Page reloaded.';
       }
       case 'click': {
         const point = await this.withElement(
@@ -959,7 +956,7 @@ export class BrowserSession {
         );
         if (!isObject(point) || typeof point.x !== 'number' || typeof point.y !== 'number')
           throw new BrowserInputError(
-            'Das Element ist nicht sichtbar. Prüfe den aktuellen Seitenzustand mit browser_inspect.',
+            'The element is not visible. Check the current page with browser_inspect.',
             'target_not_visible'
           );
         await this.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: point.x, y: point.y });
@@ -977,12 +974,15 @@ export class BrowserSession {
           button: 'left',
           clickCount: 1,
         });
-        return `Klick bei ${Math.round(point.x)},${Math.round(point.y)} ausgeführt.`;
+        return `Clicked at ${Math.round(point.x)},${Math.round(point.y)}.`;
       }
       case 'type': {
         const text = action.text === undefined ? '' : action.text.slice(0, 4096);
         if (text.length === 0)
-          throw new BrowserInputError('Gib den Text zum Einfügen in text an.', 'invalid_input');
+          throw new BrowserInputError(
+            'Provide the text to insert in the text parameter.',
+            'invalid_input'
+          );
         const focused =
           action.selector !== undefined || action.ref !== undefined
             ? await this.withElement(
@@ -998,11 +998,11 @@ export class BrowserSession {
               })()`);
         if (focused !== true)
           throw new BrowserInputError(
-            'Kein Eingabefeld fokussiert. Verwende ref aus browser_inspect oder den CSS-Selektor eines Eingabefelds.',
+            'No input field is focused. Use a ref from browser_inspect or the CSS selector of an input field.',
             'target_not_focused'
           );
         await this.send('Input.insertText', { text });
-        return `${text.length} Zeichen eingegeben.`;
+        return `Typed ${text.length} characters.`;
       }
       case 'press': {
         const code = browserKey(action.key);
@@ -1028,7 +1028,7 @@ export class BrowserSession {
             windowsVirtualKeyCode: 13,
           });
         await this.send('Input.dispatchKeyEvent', { ...event, type: 'keyUp' });
-        return `Taste ${code.key === ' ' ? 'Leertaste' : action.key} gedrückt.`;
+        return `Pressed key ${code.key === ' ' ? 'Space' : action.key}.`;
       }
       case 'scroll': {
         if (action.selector !== undefined || action.ref !== undefined) {
@@ -1036,14 +1036,14 @@ export class BrowserSession {
             action,
             `(element) => element.scrollIntoView({ block: 'center' })`
           );
-          return 'Element ins Sichtfeld gescrollt.';
+          return 'Scrolled element into view.';
         }
         const delta = clampInt(action.delta ?? 800, -20_000, 20_000, 800);
         await this.evaluate(`window.scrollBy(0, ${delta})`);
-        return `Um ${delta}px gescrolled.`;
+        return `Scrolled by ${delta}px.`;
       }
       default:
-        throw new BrowserInputError('Unbekannte Aktion.');
+        throw new BrowserInputError('Unknown action.');
     }
   }
 
@@ -1106,11 +1106,11 @@ export class BrowserSession {
       ...(clip === undefined ? {} : { clip }),
     })) as Record<string, unknown>;
     if (!isObject(capture) || typeof capture.data !== 'string') {
-      throw new BrowserError('Der Screenshot wurde nicht erzeugt.');
+      throw new BrowserError('No screenshot was captured.');
     }
     const png = Buffer.from(capture.data, 'base64');
     const validation = validateAgentImage('image/png', png);
-    if (!validation.ok) throw new BrowserError(`Screenshot verworfen: ${validation.reason}`);
+    if (!validation.ok) throw new BrowserError(`Screenshot rejected: ${validation.reason}`);
     return {
       png,
       mimeType: 'image/png',
@@ -1169,7 +1169,7 @@ export class BrowserSession {
         isObject(details.exception) &&
         typeof details.exception.description === 'string'
           ? details.exception.description
-          : 'Seitenauswertung fehlgeschlagen.';
+          : 'Page evaluation failed.';
       throw text.startsWith('SyntaxError:')
         ? new BrowserInputError(text.slice(0, 300))
         : new BrowserError(text.slice(0, 300));
@@ -1181,7 +1181,7 @@ export class BrowserSession {
   private async withElement({ selector, ref }: BrowserTarget, operation: string) {
     let lookup: string;
     if (ref !== undefined) {
-      if (selector !== undefined) throw new BrowserInputError('Gib entweder ref oder selector an.');
+      if (selector !== undefined) throw new BrowserInputError('Provide either ref or selector.');
       const match = /^e([1-9][0-9]*)-([1-9][0-9]{0,2})$/.exec(ref);
       if (!match || this.inspection !== Number(match[1])) throw staleTarget();
       lookup = `globalThis[${JSON.stringify(this.controlStore)}]?.[${Number(match[2]) - 1}]`;
@@ -1194,12 +1194,12 @@ export class BrowserSession {
       if (!element?.isConnected) return { error: 'missing_target' };
       return { value: (${operation})(element) };
     })()`);
-    if (!isObject(result)) throw new BrowserError('Die Elementprüfung lieferte keine Antwort.');
+    if (!isObject(result)) throw new BrowserError('Element inspection returned no result.');
     if (result.error === 'invalid_selector') throw invalidSelector();
     if (result.error === 'missing_target') {
       if (ref !== undefined) throw staleTarget();
       throw new BrowserInputError(
-        `Element nicht gefunden: ${selector}. Prüfe die aktuellen Bedienelemente mit browser_inspect.`,
+        `Element not found: ${selector}. Inspect the current controls with browser_inspect.`,
         'target_not_found'
       );
     }
@@ -1216,29 +1216,29 @@ function hostOf(url: string): string {
   try {
     return new URL(url).host;
   } catch {
-    return 'der Vorschau';
+    return 'the preview host';
   }
 }
 
 /** CSS is passed as a JSON string to querySelector, never interpolated as code. */
 export function sanitizeSelector(selector: string | undefined): string {
   if (!selector?.trim())
-    throw new BrowserInputError('Gib ref aus browser_inspect oder einen CSS-Selektor an.');
+    throw new BrowserInputError('Provide a ref from browser_inspect or a CSS selector.');
   if (selector.length > 256)
-    throw new BrowserInputError('Der CSS-Selektor ist zu lang (maximal 256 Zeichen).');
+    throw new BrowserInputError('The CSS selector is too long (maximum 256 characters).');
   return selector;
 }
 
 function invalidSelector() {
   return new BrowserInputError(
-    'Ungültiger CSS-Selektor. Verwende natives CSS oder rufe browser_inspect auf und nutze die zurückgegebene ref für ein Textziel.',
+    'Invalid CSS selector. Use native CSS or call browser_inspect and use the returned ref for a text target.',
     'invalid_selector'
   );
 }
 
 function staleTarget() {
   return new BrowserInputError(
-    'Das Ziel stammt aus einer früheren Ansicht oder ist nicht mehr auf der Seite. Rufe browser_inspect erneut auf und verwende die aktuelle ref.',
+    'The target is from an earlier inspection or is no longer on the page. Call browser_inspect again and use the current ref.',
     'stale_target'
   );
 }

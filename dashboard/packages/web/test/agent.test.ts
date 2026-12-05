@@ -153,7 +153,7 @@ describe('Agent Cockpit stream reducer', () => {
       ...base,
       runId: '33333333-3333-4333-8333-333333333333',
       sequence: 2,
-      task: 'Neue Aufgabe',
+      task: 'New task',
       timeline: [{ ...base.timeline[0]!, id: '44444444-4444-4444-8444-444444444444' }],
     });
     const reset = AgentStreamEventSchema.parse({
@@ -289,7 +289,7 @@ describe('Agent Cockpit timeline labels', () => {
             title: 'bash',
             toolName: 'bash',
             argumentsText: '{"cmd":"test"}',
-            outputText: 'Full raw output bleibt unverändert',
+            outputText: 'Full raw output is preserved',
           },
         ],
         loading: false,
@@ -297,7 +297,7 @@ describe('Agent Cockpit timeline labels', () => {
     });
     expect(wrapper.findAll('.tool-payload-card pre').map((node) => node.text())).toEqual([
       '{"cmd":"test"}',
-      'Full raw output bleibt unverändert',
+      'Full raw output is preserved',
     ]);
     wrapper.unmount();
     expect(timelineSource).toContain(`:aria-label="t('agent.toolArguments')"`);
@@ -333,11 +333,11 @@ describe('Agent Cockpit timeline labels', () => {
 
   it('omits permanent instructional copy from the working view', () => {
     for (const redundantCopy of [
-      'Live in die Arbeit schauen',
-      'Was sichtbar ist',
-      'LIVE EINGREIFEN',
-      'NEUER LAUF',
-      'Pi stellt ihn nach den Tool Calls',
+      'Watch the agent work live',
+      'What you can see',
+      'INTERVENE LIVE',
+      'NEW RUN',
+      'Pi adds it after the tool calls',
     ]) {
       expect(timelineSource).not.toContain(redundantCopy);
     }

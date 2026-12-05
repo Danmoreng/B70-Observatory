@@ -97,7 +97,7 @@ try {
     'Task dialog missing'
   );
   const task =
-    'Lies README.md. Schreibe das dort genannte Qualifikationswort exakt in proof.txt. Ändere sonst nichts, stelle keine Rückfrage und antworte danach kurz auf Deutsch.';
+    'Read README.md. Write its qualification word exactly as given to proof.txt. Leave everything else unchanged, ask no follow-up questions, and then reply briefly in English.';
   await browser.evaluate(`(() => {
     const project = document.querySelector('#agent-project');
     project.value = ${JSON.stringify(project.id)};

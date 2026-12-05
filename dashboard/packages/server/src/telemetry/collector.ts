@@ -228,7 +228,7 @@ export class VllmCollector {
     if (this.state.lastSuccessAtMs === undefined) {
       return {
         status: 'error',
-        message: this.lastFailureMessage ?? 'Noch kein erfolgreicher Abgriff der Metrikquelle',
+        message: this.lastFailureMessage ?? 'Metrics have not been collected successfully yet',
       };
     }
     if (nowMs - this.state.lastSuccessAtMs > this.staleAfterMs) {
@@ -250,15 +250,15 @@ export class VllmCollector {
         status: 'degraded',
         message: truncate(
           state.message !== undefined
-            ? `Metriken veraltet: ${state.message}`
-            : 'Metriken veraltet (letzte Aktualisierung verpasst)'
+            ? `Metrics are stale: ${state.message}`
+            : 'Metrics are stale (missed the last update)'
         ),
       };
     }
     return {
       name: 'vllm',
       status: 'error',
-      message: truncate(`Metriken nicht verfügbar: ${state.message ?? 'unbekannter Fehler'}`),
+      message: truncate(`Metrics unavailable: ${state.message ?? 'unknown error'}`),
     };
   }
 
@@ -290,14 +290,14 @@ export class VllmCollector {
       if (!response.ok) {
         throw new SourceError(
           `http_${response.status}`,
-          `Metrikquelle antwortet mit HTTP ${response.status}`
+          `Metrics source returned HTTP ${response.status}`
         );
       }
       const text = await response.text();
       if (this.activeController !== controller) return;
       const parsed = parsePrometheus(text);
       if (parsed.size === 0) {
-        throw new SourceError('empty', 'Metrikquelle liefert keine auswertbaren Seren');
+        throw new SourceError('empty', 'Metrics source returned no usable series');
       }
       const nowMs = this.nowImpl().getTime();
       // Derivation advances rate windows. Work on a copy first so an invalid
@@ -325,7 +325,10 @@ export class VllmCollector {
       };
       const validated = VllmTelemetryPayloadSchema.safeParse(candidate);
       if (!validated.success) {
-        throw new SourceError('invalid', 'Metrikquelle liefert Werte außerhalb des Datenvertrags');
+        throw new SourceError(
+          'invalid',
+          'Metrics source returned values outside the data contract'
+        );
       }
       this.state.counters = nextState.counters;
       this.state.lastSuccessAtMs = nextState.lastSuccessAtMs;
@@ -338,11 +341,11 @@ export class VllmCollector {
       const failure =
         error instanceof SourceError
           ? error
-          : new SourceError('unreachable', 'Metrikquelle nicht erreichbar');
+          : new SourceError('unreachable', 'Metrics source unreachable');
       this.lastFailureMessage =
         failure.code === 'unreachable'
-          ? 'Metrikquelle nicht erreichbar (Netzwerkfehler)'
-          : `Metrikquelle nicht erreichbar (${failure.message})`;
+          ? 'Metrics source unreachable (network error)'
+          : `Metrics source unreachable (${failure.message})`;
       this.options.log?.('warn', 'vLLM telemetry source unavailable', {
         code: failure.code,
         url: '(redacted)',
@@ -381,9 +384,9 @@ export class VllmCollector {
   /** Map an undistinguishable transport failure to a sanitized source error. */
   private classifyTransport(aborted: boolean): SourceError {
     if (aborted) {
-      return new SourceError('timeout', `timeout nach ${this.timeoutMs} ms`);
+      return new SourceError('timeout', `timed out after ${this.timeoutMs} ms`);
     }
-    return new SourceError('unreachable', 'Metrikquelle nicht erreichbar');
+    return new SourceError('unreachable', 'Metrics source unreachable');
   }
 
   /** Deduplicate live events; persist fresh observations on their own cadence. */

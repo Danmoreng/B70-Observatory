@@ -279,7 +279,7 @@ describe('/api/events reconnection contract (M5C, real sockets)', () => {
     mock = await startMockPrometheus(prometheusFixture(RECONNECT_FIXTURE));
     collector = new VllmCollector({
       metricsUrl: mock.url,
-      gpu: { available: false, reason: 'Integrationstest: GPU ausgeblendet' },
+      gpu: { available: false, reason: 'Integration test: GPU hidden' },
       intervalMs: 50,
       timeoutMs: 2000,
       persist: (samples) => new MetricRepository(temp.db).insertMany(samples),

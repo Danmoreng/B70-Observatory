@@ -1308,7 +1308,7 @@ export function parseVllmTelemetryPayload(value: unknown): VllmTelemetryPayload 
 // derived server-side from read-only local interfaces and runtime-validated
 // before publication. Absent values are omitted ("not reported"), never
 // faked as zero; GPU attributes the local driver does not expose are listed
-// in `gpu.missing` so the UI can render an honest "nicht verfügbar" state.
+// in `gpu.missing` so the UI can render an honest "unavailable" state.
 // ---------------------------------------------------------------------------
 
 /** CPU section of the system snapshot (source: `/proc/stat`, `/proc/loadavg`). */
@@ -1408,7 +1408,7 @@ export type GpuValues = z.infer<typeof GpuValuesSchema>;
  * `available: false` is the honest
  * terminal state (no usable xe interface); `available: true` with some
  * fields absent in `values` means "partially exposed" and those fields must
- * be rendered as "nicht verfügbar", never as 0.
+ * be rendered as "unavailable", never as 0.
  */
 export const GpuSectionSchema = z.union([
   z

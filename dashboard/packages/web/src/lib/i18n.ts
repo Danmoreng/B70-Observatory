@@ -11,7 +11,7 @@ export type Locale = LocaleCode;
 
 export const LOCALES: { code: Locale; label: string }[] = [
   { code: 'en', label: 'English' },
-  { code: 'de', label: 'Deutsch' },
+  { code: 'de', label: 'German' },
 ];
 
 const STORAGE_KEY = 'observatory.locale';

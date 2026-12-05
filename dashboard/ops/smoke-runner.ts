@@ -70,8 +70,8 @@ async function main(): Promise<void> {
     let started;
     try {
       started = await client.start({
-        name: 'Installationsprüfung',
-        task: 'Lies die README-Datei im Arbeitsverzeichnis. Verändere keine Datei. Antworte mit genau einem kurzen deutschen Satz, der den Zweck des Repositorys beschreibt.',
+        name: 'Installation check',
+        task: 'Read the README in the working directory. Leave all files unchanged. Reply with exactly one short sentence in English describing the purpose of the repository.',
       });
     } catch (error) {
       await wait(100);

@@ -288,9 +288,9 @@ export function registerSubagentTools(pi: ExtensionApi): void {
   };
   pi.registerTool({
     name: 'spawn_agent',
-    label: 'Sub-Agent starten',
+    label: 'Start subagent',
     description:
-      'Starte bis zu zwei Sub-Agenten parallel im selben Workspace und derselben Sandbox. Gib eine klar begrenzte Teilaufgabe und getrennte Dateien vor. npm/package.json/package-lock.json koordiniert der Hauptagent. Sub-Agenten dürfen nicht weiter delegieren. Warte vor dem Abschluss auf alle Ergebnisse.',
+      'Start up to two subagents in parallel in the same workspace and sandbox. Assign a clearly scoped task and separate files to each. The main agent coordinates npm, package.json, and package-lock.json. Subagents may not delegate further. Wait for all results before finishing.',
     parameters: {
       '~kind': 'Object',
       type: 'object',
@@ -304,16 +304,16 @@ export function registerSubagentTools(pi: ExtensionApi): void {
   });
   pi.registerTool({
     name: 'list_agents',
-    label: 'Sub-Agenten anzeigen',
-    description: 'Zeige Status und letzte Ergebnisse der bis zu zwei Sub-Agenten.',
+    label: 'List subagents',
+    description: 'Show the status and latest results of up to two subagents.',
     parameters: { '~kind': 'Object', type: 'object', properties: {}, additionalProperties: false },
     execute: async () => wrap(() => pool.list()),
   });
   pi.registerTool({
     name: 'send_agent',
-    label: 'Sub-Agent steuern',
+    label: 'Steer subagent',
     description:
-      'Schicke einem laufenden Sub-Agenten eine Korrektur oder einem fertigen Sub-Agenten eine neue Aufgabe. Gleicher Workspace, kein zusätzlicher Agent.',
+      'Send a correction to a running subagent or a new task to one that has finished. Reuse the same workspace and agent.',
     parameters: {
       '~kind': 'Object',
       type: 'object',
@@ -331,9 +331,9 @@ export function registerSubagentTools(pi: ExtensionApi): void {
   });
   pi.registerTool({
     name: 'wait_agents',
-    label: 'Auf Sub-Agenten warten',
+    label: 'Wait for subagents',
     description:
-      'Warte maximal 60 Sekunden auf diese Sub-Agenten und lies ihre Ergebnisse. Wiederhole bei Bedarf. Du integrierst und prüfst ihre Änderungen vor dem Abschluss.',
+      'Wait up to 60 seconds for these subagents and read their results. Repeat if needed. Integrate and verify their changes before finishing.',
     parameters: {
       '~kind': 'Object',
       type: 'object',

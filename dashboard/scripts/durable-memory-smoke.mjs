@@ -42,9 +42,7 @@ function assertIdle() {
 }
 assertIdle();
 const config = loadRunnerConfig({
-  ...parseEnv(
-    readFileSync('data/runner.env', 'utf8')
-  ),
+  ...parseEnv(readFileSync('data/runner.env', 'utf8')),
   B70_RUNNER_SUPPORT_ROOT: '/var/lib/local-ai-b70-releases/current/runtime',
   B70_RUNNER_NPM_ENABLED: 'false',
   B70_RUNNER_DESKTOP_ENABLED: '0',
@@ -88,7 +86,7 @@ async function session(number, task) {
     models: await createLocalModels(config, (s) => telemetry.push(s)),
     storagePath: join(root, 'conversation-' + number + '.sqlite'),
     instructions:
-      'Prüfe nur Memory. Nutze die angebotenen memory_search und memory_propose. Keine Shell, keine Dateiänderungen, keine Subagenten. Antworte kurz auf Deutsch.',
+      'Test memory only, using memory_search and memory_propose. Do not use the shell, change files, or delegate to subagents. Reply briefly in English.',
     env: environment.env,
     browser: false,
     closeEnvironment: () => environment.close(),
@@ -120,14 +118,14 @@ try {
   memory = openMemory();
   await session(
     1,
-    'Für dieses synthetische Projekt ist ausdrücklich entschieden: SQL-Tabellennamen stehen im Plural und verwenden snake_case. Speichere genau diese bestätigbare Entscheidung mit memory_propose als Projektvorschlag. Keine Dateien verändern.'
+    'This synthetic project has an explicit rule: SQL table names are plural and use snake_case. Use memory_propose to save exactly this decision as a project suggestion that can be confirmed. Leave all files unchanged.'
   );
   const proposed = memory
     .list({ owner: true })
     .find((i) => i.status === 'proposed' && /snake_case/i.test(i.content));
   assert(proposed, 'The real agent did not propose the decision.');
   assert(
-    !(await memory.context('Tabellennamen', projectId)).ids.includes(proposed.id),
+    !(await memory.context('SQL table names', projectId)).ids.includes(proposed.id),
     'Proposal leaked into trusted context.'
   );
   const { id, version, createdAt, updatedAt, machineId, score, ...entry } = proposed;
@@ -141,7 +139,7 @@ try {
   memory = openMemory();
   const second = await session(
     2,
-    'Suche mit memory_search nach der früher festgelegten Benennung unserer SQL-Tabellen. Welche zwei Vorgaben gelten? Nenne die Quellen-ID aus dem Memory. Keine neue Erinnerung schreiben und keine Dateien verändern.'
+    'Use memory_search to find the previously agreed naming rules for our SQL tables. What are the two rules? Include the source ID from memory. Do not write a new memory or change any files.'
   );
   assert(
     second.timeline.some((i) => i.toolName === 'memory_search'),

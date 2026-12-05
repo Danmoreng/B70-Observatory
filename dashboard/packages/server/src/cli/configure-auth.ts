@@ -127,8 +127,8 @@ async function main(): Promise<void> {
     throw new Error(`${output} already exists; use --force to rotate credentials`);
   }
 
-  const password = await readHidden('Neues Observatory-Passwort: ');
-  const confirmation = await readHidden('Passwort wiederholen: ');
+  const password = await readHidden('New Observatory password: ');
+  const confirmation = await readHidden('Confirm password: ');
   if (password !== confirmation) throw new Error('passwords do not match');
   if (password.length < 8) throw new Error('password must contain at least 8 characters');
 
@@ -162,16 +162,14 @@ async function main(): Promise<void> {
     }
   }
   writeEnvFileAtomic(output, content);
-  console.log(`\nKonfiguration geschrieben: ${output}`);
+  console.log(`\nConfiguration written to: ${output}`);
   if (gatewayToken !== undefined) {
-    console.log('Gateway-Token (wird nur dieses eine Mal angezeigt):');
+    console.log('Gateway token (shown only once):');
     console.log(gatewayToken);
   } else {
-    console.log(
-      'Nur das Observatory-Passwort wurde geändert; übrige Einstellungen bleiben gleich.'
-    );
+    console.log('The Observatory password was changed. All other settings are unchanged.');
   }
-  console.log('\nEine Passwortrotation macht bestehende Browser-Sitzungen automatisch ungültig.');
+  console.log('\nChanging the password automatically invalidates existing browser sessions.');
 }
 
 /** Parse an existing file, prefixing diagnostics with the file path. */

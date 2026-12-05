@@ -2,9 +2,12 @@ node_modules
 dist
 package-lock.json
 
-# Externe Review-Dokumente werden nicht automatisch formatiert
+# External review documents are not formatted automatically
 docs/reviews/*
 
 # Imported libraries and generated scoped upstream stylesheet
 vendor/diffusion-desk
 packages/web/src/studio/bootstrap-scoped.css
+
+# Preserve the desktop UTF-8 test fixture verbatim.
+packages/runner/test/fixtures/desktop/probe.ts

@@ -53,7 +53,7 @@ function id(seed: string): string {
 function bounded(text: string) {
   return text.length <= MAX_TEXT
     ? text
-    : text.slice(0, MAX_TEXT - 48) + '\n[Ausgabe in der Dashboard-Ansicht gekürzt]';
+    : text.slice(0, MAX_TEXT - 48) + '\n[Output truncated in the dashboard]';
 }
 function pretty(value: unknown) {
   return bounded(JSON.stringify(value, null, 2) ?? '');
@@ -316,7 +316,7 @@ export class DurableAgentManager {
         id: id('memory-context:' + this.options.runId),
         at: new Date().toISOString(),
         kind: 'notice',
-        title: 'Memory · verwendeter Startkontext',
+        title: 'Memory · initial context used',
         text: this.options.memoryContext,
         state: 'complete',
       });
@@ -355,7 +355,7 @@ export class DurableAgentManager {
       status: 'cancelled',
       finishedAt: new Date().toISOString(),
       pendingSteering: 0,
-      reason: 'Run wurde abgebrochen.',
+      reason: 'Run cancelled.',
       subagents: this.state.subagents?.map((agent) =>
         ['starting', 'running'].includes(agent.status) ? { ...agent, status: 'stopped' } : agent
       ),
@@ -545,7 +545,7 @@ export class DurableAgentManager {
         id: id('retry:' + retry.at),
         at: new Date().toISOString(),
         kind: 'retry',
-        title: 'Wiederholungsversuch',
+        title: 'Retry',
         text: bounded(retry.error),
         state: 'queued',
       });
@@ -571,8 +571,8 @@ export class DurableAgentManager {
         id: key,
         at: old?.at ?? new Date().toISOString(),
         kind: 'compaction',
-        title: 'Kontext wird komprimiert',
-        text: [compaction.trigger, `Versuch ${compaction.attempt}`, compaction.retry?.error]
+        title: 'Compacting context',
+        text: [compaction.trigger, `Attempt ${compaction.attempt}`, compaction.retry?.error]
           .filter(Boolean)
           .join('\n'),
         state: 'running',
@@ -586,7 +586,7 @@ export class DurableAgentManager {
         id: key,
         at: old?.at ?? new Date().toISOString(),
         kind: 'compaction',
-        title: 'Kontextkomprimierung fehlgeschlagen',
+        title: 'Context compaction failed',
         text: bounded(failure.error),
         state: 'error',
       });
@@ -614,10 +614,10 @@ export class DurableAgentManager {
           kind,
           title:
             kind === 'compaction'
-              ? 'Kontext komprimiert'
+              ? 'Context compacted'
               : kind === 'steering'
-                ? 'Dein Kommentar · zugestellt'
-                : 'Deine Nachricht',
+                ? 'Your comment · delivered'
+                : 'Your message',
           text: bounded(messageText(message.content)),
           state: 'complete',
           ...(data?.images?.length ? { images: data.images } : {}),
@@ -709,7 +709,7 @@ export class DurableAgentManager {
               id: id('image-failed:' + callId),
               at: new Date().toISOString(),
               kind: 'notice',
-              title: 'Bild nicht gespeichert',
+              title: 'Image not saved',
               text: imageStorageFailureReason(error),
               state: 'error',
             });

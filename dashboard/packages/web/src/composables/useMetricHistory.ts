@@ -62,7 +62,7 @@ export function useMetricHistory(options: {
         try {
           const payload = await fetchMetricHistory({ ...query, series: series.key }, signal);
           if (token !== epoch || disposed) return;
-          if (payload.unit !== series.unit) throw new Error('Unerwartete Maßeinheit.');
+          if (payload.unit !== series.unit) throw new Error('Unexpected unit of measure.');
           history.value = { ...history.value, [series.key]: payload };
           delete errors.value[series.key];
         } catch (error) {

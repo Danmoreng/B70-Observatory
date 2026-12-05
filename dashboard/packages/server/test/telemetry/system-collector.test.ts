@@ -202,7 +202,7 @@ describe('SystemCollector', () => {
 
     expect(h.snapshots).toHaveLength(1);
     expect(h.snapshots[0]?.sourceStatus).toBe('error');
-    expect(h.snapshots[0]?.sourceMessage).toContain('Systemquellen nicht lesbar');
+    expect(h.snapshots[0]?.sourceMessage).toContain('System sources are unreadable');
     expect(h.snapshots[0]?.cpu).toBeUndefined();
     expect(h.snapshots[0]?.memory).toBeUndefined();
     expect(h.collector.healthCheck().status).toBe('error');
@@ -234,7 +234,7 @@ describe('SystemCollector', () => {
     expect(h.snapshots).toHaveLength(2);
     const stale = h.snapshots[1];
     expect(stale?.sourceStatus).toBe('stale');
-    expect(stale?.sourceMessage).toContain('Systemquellen nicht lesbar');
+    expect(stale?.sourceMessage).toContain('System sources are unreadable');
     expect(stale?.cpu).toEqual(h.snapshots[0]?.cpu); // last values survive
     expect(stale?.timestamp).toBe(firstTimestamp); // last success, not "now"
     expect(h.collector.healthCheck().status).toBe('degraded');
@@ -266,7 +266,7 @@ describe('SystemCollector', () => {
     h.sources.unhang();
 
     expect(h.snapshots[1]?.sourceStatus).toBe('stale');
-    expect(h.snapshots[1]?.sourceMessage).toContain('timeout nach 200 ms');
+    expect(h.snapshots[1]?.sourceMessage).toContain('timed out after 200 ms');
   });
 
   it('classifies the timeout before the first success as an error', async () => {
@@ -275,7 +275,7 @@ describe('SystemCollector', () => {
     h.sources.hangUntilAbort();
     await h.collector.collectOnce();
     expect(h.snapshots[0]?.sourceStatus).toBe('error');
-    expect(h.snapshots[0]?.sourceMessage).toContain('timeout');
+    expect(h.snapshots[0]?.sourceMessage).toContain('timed out');
   });
 
   it('persists bounded samples and throttles repeated batches', async () => {
@@ -391,7 +391,7 @@ describe('SystemCollector', () => {
     const gpu = h.collector.gpuHealthCheck();
     expect(gpu.name).toBe('gpu');
     expect(gpu.status).toBe('degraded'); // temperatures only on this machine
-    expect(gpu.message).toContain('Auslastung');
+    expect(gpu.message).toContain('Utilization');
     expect(gpu.message).toContain('VRAM');
   });
 });

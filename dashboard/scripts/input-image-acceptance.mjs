@@ -54,7 +54,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   if (command.images?.length !== 1 || command.images[0].type !== 'image') throw new Error('Reference missing from Pi prompt');
   writeFileSync('/workspace/reference-received.json', JSON.stringify({ mimeType: command.images[0].mimeType, bytes: Buffer.from(command.images[0].data, 'base64').length }));
   writeFileSync('/workspace/index.html', '<!doctype html><html><meta name="viewport" content="width=device-width,initial-scale=1"><title>App QA</title><h1>App aus dem Dashboard</h1><p>GUI und Sandbox funktionieren.</p></html>');
-  console.log(JSON.stringify({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: 'App erstellt. Über App starten ausprobieren.' }], stopReason: 'stop' } }));
+  console.log(JSON.stringify({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: 'App created. Try it using Start app.' }], stopReason: 'stop' } }));
   console.log(JSON.stringify({ type: 'agent_settled' }));
  }
 });
@@ -270,7 +270,10 @@ try {
     throw new Error('Reference binary did not survive IPC/storage');
   await until(() => visible('.task-input input[type=file]'), 'Continuation image picker missing');
   await attach('.task-input input[type=file]', largePixelsPath);
-  await set('#task-input', 'Passe die App an dieses Referenzbild an und prüfe sie im Browser.');
+  await set(
+    '#task-input',
+    'Update the app to match this reference image and check it in the browser.'
+  );
   await evaluate("document.querySelector('form.task-input').requestSubmit()");
   await until(
     async () => {
@@ -288,7 +291,7 @@ try {
   // A later continuation without uploading again must receive the same reference set.
   const inherited = await client.continueTask({
     taskId: imageTaskId,
-    message: 'Prüfe die gespeicherte Referenz nochmals.',
+    message: 'Check the saved reference again.',
     idempotencyKey: 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcdcd',
   });
   await until(

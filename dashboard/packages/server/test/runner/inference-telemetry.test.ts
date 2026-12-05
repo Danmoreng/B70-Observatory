@@ -70,7 +70,7 @@ describe('request-scoped inference observation', () => {
   it('handles UTF-8/chunk boundaries, CRLF, comments and multiline SSE without adding cumulative chunks', () => {
     const observer = createInferenceTelemetryObserver('text/event-stream; charset=utf-8');
     const body = Buffer.from(
-      ': heartbeat\r\n\r\ndata: {"choices":[{"delta":{"content":"Grüße 🌱"}}],\r\ndata: "usage":{"completion_tokens":3}}\r\n\r\n' +
+      ': heartbeat\r\n\r\ndata: {"choices":[{"delta":{"content":"Hello 🌱"}}],\r\ndata: "usage":{"completion_tokens":3}}\r\n\r\n' +
         `data: ${JSON.stringify(final)}\r\n\r\ndata: [DONE]\r\n\r\n`
     );
     for (let i = 0; i < body.length; i++) observer.push(body.subarray(i, i + 1));

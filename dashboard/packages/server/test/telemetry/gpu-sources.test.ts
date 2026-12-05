@@ -109,7 +109,7 @@ describe('collectGpuValues (M4B, read-only sysfs source)', () => {
       readFile: async (path) => fixture.files.get(path),
     });
     expect(gpu.available).toBe(false);
-    if (!gpu.available) expect(gpu.reason).toContain('keine einheitenklaren Werte');
+    if (!gpu.available) expect(gpu.reason).toContain('no values with known units');
   });
 
   it('never rejects when /sys/class/drm is unreadable', async () => {
@@ -132,7 +132,7 @@ describe('collectGpuValues (M4B, read-only sysfs source)', () => {
     });
     expect(gpu).toEqual({
       available: false,
-      reason: expect.stringContaining('GPU-Werteschnittstelle nicht lesbar'),
+      reason: expect.stringContaining('GPU metrics interface is unreadable'),
     });
   });
 

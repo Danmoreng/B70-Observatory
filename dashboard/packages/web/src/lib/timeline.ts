@@ -24,33 +24,33 @@ export function timelineToolOutput(item: AgentTimelineItem): string {
     return text;
   const output = text
     .replace(
-      /(?:^|\n)Aktueller Screenshot: \d+×\d+\. Dasselbe Bild wird im Transkript angezeigt\.\s*$/,
+      /(?:^|\n)Current screenshot: \d+×\d+\. The same image is shown in the transcript\.\s*$/,
       ''
     )
     .trim();
   if (
     item.toolName === 'browser_action' &&
-    /^(?:Seite neu geladen\.|Klick bei -?\d+,-?\d+ ausgeführt\.|\d+ Zeichen eingegeben\.|Taste [^\n]+ gedrückt\.|Element in Ansicht gescrolled\.|Um -?\d+px gescrolled\.)$/.test(
+    /^(?:Page reloaded\.|Clicked at -?\d+,-?\d+\.|Typed \d+ characters\.|Pressed key [^\n]+\.|Scrolled element into view\.|Scrolled by -?\d+px\.)$/.test(
       output
     )
   )
     return '';
   if (
     item.toolName === 'browser_resize' &&
-    /^Vorschau ohne Neuladen angepasst: \d+×\d+\.$/.test(output)
+    /^Preview resized without reload: \d+×\d+\.$/.test(output)
   )
     return '';
   if (item.toolName === 'browser_open') {
-    const opened = output.match(/^Vorschau geöffnet \((chromium|firefox)\): ([^\n]+)\.$/);
+    const opened = output.match(/^Opened preview \((chromium|firefox)\): ([^\n]+)\.$/);
     if (opened) {
-      const [url, ...title] = opened[2]!.split(' · Titel: ');
-      return JSON.stringify({ browser: opened[1], url, title: title.join(' · Titel: ') });
+      const [url, ...title] = opened[2]!.split(' · Title: ');
+      return JSON.stringify({ browser: opened[1], url, title: title.join(' · Title: ') });
     }
   }
   if (
     item.toolName === 'browser_screenshot' &&
-    /^Screenshot „[^\n]+\. Bild an Agenten zurückgegeben\.$/.test(output)
+    /^Screenshot "[^\n]+\. Returned image to agent\.$/.test(output)
   )
-    return output.includes('Höhe auf 8192 px begrenzt') ? t('agent.screenshotClipped') : '';
+    return output.includes('height clipped to 8192 px') ? t('agent.screenshotClipped') : '';
   return output;
 }

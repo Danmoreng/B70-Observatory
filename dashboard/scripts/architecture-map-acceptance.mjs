@@ -64,7 +64,7 @@ readline.createInterface({input:process.stdin}).on('line',(line)=>{
  if(c.type==='prompt'){
  console.log(JSON.stringify({type:'agent_start'}));
  appendFileSync('/workspace/dashboard/packages/web/src/components/agent/AgentProjectBrowser.vue','\\n<!-- map-qualification -->\\n');
- console.log(JSON.stringify({type:'message_end',message:{role:'assistant',content:[{type:'text',text:'Kartenauftrag ausgeführt. map-qualification wurde ergänzt.'}],stopReason:'stop'}}));
+ console.log(JSON.stringify({type:'message_end',message:{role:'assistant',content:[{type:'text',text:'Completed the architecture map task and added map-qualification.'}],stopReason:'stop'}}));
  console.log(JSON.stringify({type:'agent_settled'})); }
 });
 `
@@ -81,9 +81,7 @@ const config = loadRunnerConfig({
   B70_RUNNER_SUPPORT_ROOT: resolve('build/observatory-release/runtime'),
   B70_RUNNER_AGENT_RUNTIME_ROOT: live ? resolve('node_modules') : join(root, 'fixture'),
   B70_RUNNER_AGENT_EXECUTABLE: live ? 'tsx/dist/cli.mjs' : 'agent.mjs',
-  B70_RUNNER_PROFILE_ROOT: live
-    ? resolve('data/runner-profile')
-    : join(root, 'profile'),
+  B70_RUNNER_PROFILE_ROOT: live ? resolve('data/runner-profile') : join(root, 'profile'),
   B70_RUNNER_DEPENDENCY_ROOT: join(root, 'dependencies'),
   B70_RUNNER_REVISION: revision,
   B70_RUNNER_UPSTREAM_URL: live ? 'http://127.0.0.1:8081' : 'http://127.0.0.1:9',
@@ -197,7 +195,7 @@ try {
   check('Screen marker is attached to the selected node', await visible('.map-screen-pin'));
   await click('.map-inspector-heading button');
   const prompt =
-    'Ergänze genau einmal den HTML-Kommentar <!-- map-qualification --> am Ende von /workspace/dashboard/packages/web/src/components/agent/AgentProjectBrowser.vue. Lies die Datei zuerst. Ändere sonst nichts. Dies ist ein kurzer UI-Integrationstest in einem wegwerfbaren Testrepository. Antworte anschließend kurz auf Deutsch, welcher Kartenbereich ausgewählt war. Keine Rückfragen, kein Commit, kein Deployment.';
+    'Add the HTML comment <!-- map-qualification --> exactly once at the end of /workspace/dashboard/packages/web/src/components/agent/AgentProjectBrowser.vue. Read the file first and leave everything else unchanged. This is a short UI integration test in a disposable repository. Then reply briefly in English with the selected map area. Do not ask follow-up questions, commit, or deploy.';
   await evaluate(
     `(()=>{const e=document.querySelector('#map-task-message');e.value=${JSON.stringify(prompt)};e.dispatchEvent(new Event('input',{bubbles:true}));})()`
   );
@@ -238,7 +236,7 @@ try {
   );
   check(
     'Model received architecture context',
-    instructions.includes('Architecture selection') && instructions.includes('Projektübersicht')
+    instructions.includes('Architecture selection') && instructions.includes('Project overview')
   );
   check('User conversation preserves the original message', detail.messages[0].text === prompt);
   const database = new DatabaseSync(config.databasePath, { readOnly: true });

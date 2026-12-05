@@ -9,13 +9,13 @@
  *  1. login through the form (real user gesture), dashboard renders
  *  2. accessibility invariants in the real DOM (live regions, table
  *     header scope, label association, WCAG contrast of key text)
- *  3. network outage → honest "Verbindung getrennt" state; the server
+ *  3. network outage → honest "Disconnected" state; the server
  *     keeps publishing into the journal meanwhile
  *  4. reconnect → the browser sends Last-Event-ID; the server replays
  *     exactly the missed frames (ids strictly increasing, no duplicates);
- *     the chip goes through the replay phase back to "Verbunden"
+ *     the chip goes through the replay phase back to "Connected"
  *  5. server restart → the old id is unknown, the server announces an
- *     explicit re-synchronisation ("Neue Daten …") and fresh snapshots
+ *     explicit re-synchronisation ("Re-syncing …") and fresh snapshots
  *  6. tablet viewport (820×1180): no horizontal overflow, layout stacks
  *  7. compact navigation: real keyboard activation, responsive sidebar and
  *     labelled mobile bottom bar
@@ -495,7 +495,7 @@ async function main() {
     })()`);
     check(
       'login label is programmatically associated (label[for])',
-      loginA11y.labelText === 'Passwort'
+      loginA11y.labelText === 'Password'
     );
     check('login form has an accessible name (aria-labelledby)', loginA11y.formNamed === true);
     check('page has a level-1 heading', loginA11y.heading !== null);
@@ -583,7 +583,7 @@ async function main() {
     await cdp.screenshot('02-desktop-dashboard');
 
     // ------------------------------------------------- 3. outage + replay (4.)
-    console.log('\n[3] network outage: honest "getrennt" state, journal keeps filling');
+    console.log('\n[3] network outage: honest "disconnected" state, journal keeps filling');
     const requestsBeforeOutage = streamRequests.length;
     // The browser's Last-Event-ID is the id of the last frame it received.
     const idBeforeOutage = receivedIds.at(-1);
@@ -596,12 +596,12 @@ async function main() {
     await until(
       async () =>
         (await cdp.eval(`document.querySelector('.live-chip')?.textContent ?? ''`)).includes(
-          'Getrennt'
+          'Disconnected'
         ),
       15000,
-      'chip shows "Getrennt" during the outage'
+      'chip shows "Disconnected" during the outage'
     );
-    check('outage: chip switches to "Getrennt" (no false "Verbunden")', true);
+    check('outage: chip switches to "Disconnected" (no false "Connected")', true);
     await cdp.screenshot('03-outage');
 
     // While the browser is partitioned the server keeps
@@ -644,10 +644,10 @@ async function main() {
     await until(
       async () =>
         (await cdp.eval(`document.querySelector('.live-chip')?.textContent ?? ''`)).includes(
-          'Verbunden'
+          'Connected'
         ),
       20000,
-      'chip returns to "Verbunden" after replay/resync'
+      'chip returns to "Connected" after replay/resync'
     );
     await cdp.screenshot('04-reconnected');
     await sleep(600); // let the remaining replayed frames arrive
@@ -703,7 +703,7 @@ async function main() {
       'replayed "system" frame re-validated the hardware KPIs',
       replayReport.hasSystem === true
     );
-    check('chip is "Verbunden" again and all values are validated current', true);
+    check('chip is "Connected" again and all values are validated current', true);
 
     // ------------------------------------------------- 5. restart → resync
     console.log('\n[5] server restart: unknown id → explicit re-synchronisation');
@@ -741,10 +741,10 @@ async function main() {
     await until(
       async () =>
         (await cdp.eval(`document.querySelector('.live-chip')?.textContent ?? ''`)).includes(
-          'Verbunden'
+          'Connected'
         ),
       20000,
-      'chip returns to "Verbunden" after re-synchronisation'
+      'chip returns to "Connected" after re-synchronisation'
     );
     await sleep(600);
     const resyncReport = await cdp.eval(`(() => {
@@ -827,8 +827,18 @@ async function main() {
       };
     })()`);
     check(
-      'application navigation contains exactly the two real destinations',
-      JSON.stringify(tabletNavigation.labels) === JSON.stringify(['Übersicht', 'Aufgaben']),
+      'application navigation exposes each main destination',
+      JSON.stringify(tabletNavigation.labels) ===
+        JSON.stringify([
+          'Overview',
+          'Tasks',
+          'Projects',
+          'Image studio',
+          'Gallery',
+          'Computer',
+          'Memory',
+          'Settings',
+        ]),
       JSON.stringify(tabletNavigation.labels)
     );
     check(
@@ -866,14 +876,14 @@ async function main() {
     );
     const agentText = await cdp.eval(`document.querySelector('.cockpit')?.textContent ?? ''`);
     check(
-      'keyboard activation navigates to Aufgaben and updates aria-current',
+      'keyboard activation navigates to Tasks and updates aria-current',
       (await cdp.eval(
         `document.querySelector('a[href="#/agent"]')?.getAttribute('aria-current')`
       )) === 'page'
     );
     check(
       'removed duplicate cockpit explanations stay absent',
-      !agentText.includes('Was sichtbar ist') && !agentText.includes('Live in die Arbeit schauen')
+      !agentText.includes('What you can see') && !agentText.includes('Watch the agent work live')
     );
 
     await cdp.send('Emulation.setDeviceMetricsOverride', {
@@ -900,8 +910,8 @@ async function main() {
     check(
       'session controls live in the sidebar and no page masthead remains',
       desktopShell.pageMasthead === false &&
-        desktopShell.sidebarStatus === 'Verbunden' &&
-        desktopShell.sidebarSignOut === 'Abmelden',
+        desktopShell.sidebarStatus === 'Connected' &&
+        desktopShell.sidebarSignOut === 'Sign out',
       JSON.stringify(desktopShell)
     );
     await cdp.eval(`window.scrollTo({ top: 0, left: 0, behavior: 'instant' })`);

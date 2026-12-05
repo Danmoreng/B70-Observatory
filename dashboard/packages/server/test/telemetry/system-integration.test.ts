@@ -30,7 +30,7 @@ import {
   type FakeSystemSources,
 } from './system-fixtures.js';
 
-const GPU = { available: false as const, reason: 'Integrationstest: GPU ausgeblendet' };
+const GPU = { available: false as const, reason: 'Integration test: GPU hidden' };
 
 const fixtureBase: TelemetryFixtureValues = { running: 2, waiting: 0, kv: 0.25 };
 
@@ -248,7 +248,7 @@ describe('system collector end-to-end (real loopback sockets, fake /proc + mock 
     expect(vllm?.status).toBe('ok');
     expect(system?.status).toBe('ok');
     expect(gpu?.status).toBe('degraded'); // this-machine-like card: temperatures only
-    expect(gpu?.message).toContain('Auslastung');
+    expect(gpu?.message).toContain('Utilization');
     expect(gpu?.message).toContain('VRAM');
   });
 

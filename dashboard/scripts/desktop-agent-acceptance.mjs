@@ -25,9 +25,7 @@ cpSync(
   join(dashboard, 'packages/runner/test/fixtures/desktop/canvas.cpp'),
   join(workspace, 'canvas.cpp')
 );
-const operator = parseEnv(
-  readFileSync('data/runner.env', 'utf8')
-);
+const operator = parseEnv(readFileSync('data/runner.env', 'utf8'));
 const config = loadRunnerConfig({
   ...operator,
   B70_RUNNER_ENGINE: 'pi-durable',
@@ -71,7 +69,7 @@ const manager = new DurableAgentManager({
   thinkingLevel: config.thinkingLevel,
   storagePath: join(output, 'conversation.sqlite'),
   instructions:
-    'Arbeite allein ohne Subagenten. Nutze die angebotenen Desktop-Werkzeuge für visuelle Tests nativer Anwendungen. Keine Systemkonfiguration ändern. Die feste Arbeitsgrenze ist 23:00 Europe/Berlin; ab 22:45 keine neuen Arbeiten.',
+    'Work alone, without subagents. Use the provided desktop tools for visual tests of native applications. Leave the system configuration unchanged. The fixed cutoff is 23:00 Europe/Berlin. Start no new work at or after 22:45.',
   env: environment.env,
   browser: false,
   desktop: true,
@@ -111,7 +109,7 @@ manager.subscribe(() => {
 try {
   await manager.start({
     name: 'Native Desktop-Abnahme mit Qwen 27B',
-    task: 'Baue die vorhandene native Anwendung canvas.cpp mit g++ und -lX11 als ./canvas. Verändere den Quellcode nicht. Starte deinen eigenen Desktop und die Anwendung mit den Desktop-Werkzeugen. Sieh dir das Fenster an. Klicke auf die Schaltfläche "Click to turn green", tippe danach Qwen27B ins Fenster und scrolle dort zweimal nach unten (amount 2). Kontrolliere den sichtbaren Endzustand mit einem Screenshot. Beschreibe auf Deutsch, welche Farbe die Schaltfläche vor und nach deinem Klick hatte und welchen eingegebenen Text du siehst. Benutze Screenshots und echte Desktop-Eingaben. Lass die Anwendung für die abschließende Prüfung geöffnet. Arbeite allein ohne Subagenten.',
+    task: 'Build the existing native application canvas.cpp into ./canvas using g++ and -lX11. Leave the source unchanged. Use the desktop tools to start your own desktop and launch the app. Inspect the window. Click the "Click to turn green" button, type Qwen27B into the window, and scroll down twice there (amount 2). Verify the final visible state with a screenshot. Describe in English what color the button was before and after the click and what typed text you see. Use screenshots and real desktop input. Leave the app open for the final check. Work alone, without subagents.',
   });
   while (['starting', 'running'].includes(manager.snapshot().status)) {
     if (Date.now() - started > 12 * 60_000)
@@ -132,10 +130,7 @@ try {
   assert(actual.includes('Qwen27B'), actual);
   assert(imageCount >= 4, 'Desktop images did not reach the persisted trace.');
   assert(telemetry.length > 0 && telemetry.every((sample) => sample.outcome === 'completed'));
-  const database = new DatabaseSync(
-    'data/observatory.db',
-    { readOnly: true }
-  );
+  const database = new DatabaseSync('data/observatory.db', { readOnly: true });
   let central;
   try {
     central = telemetry.map((sample) =>

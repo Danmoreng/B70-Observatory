@@ -55,7 +55,7 @@ describe('GPU helper Unix-socket client', () => {
   it('rejects invalid and oversized responses', async () => {
     let socketPath = await listen('{"available":"yes"}');
     await expect(readGpuHelperSnapshot(socketPath, new AbortController().signal)).rejects.toThrow(
-      'Datenvertrag'
+      'data contract'
     );
     await new Promise<void>((resolve) => server?.close(() => resolve()));
     server = undefined;
@@ -64,7 +64,7 @@ describe('GPU helper Unix-socket client', () => {
 
     socketPath = await listen('x'.repeat(17 * 1024));
     await expect(readGpuHelperSnapshot(socketPath, new AbortController().signal)).rejects.toThrow(
-      'zu gro'
+      'too large'
     );
   });
 });

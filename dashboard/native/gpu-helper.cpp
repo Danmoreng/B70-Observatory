@@ -376,7 +376,7 @@ public:
   std::string collect() {
     const auto card = find_card();
     if (!card)
-      return R"({"available":false,"reason":"Kein Intel-xe-Gerät gefunden"})";
+      return R"({"available":false,"reason":"No Intel Xe device found"})";
     const auto now = Clock::now();
     const auto clients = read_clients(card->pdev);
     const auto energy_text =

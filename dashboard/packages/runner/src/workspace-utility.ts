@@ -53,13 +53,13 @@ function cleanText(value: string | Buffer | null | undefined): string {
 
 function decode(): UtilityConfig {
   const encoded = process.argv[2];
-  if (encoded === undefined || encoded.length > 16_384) fail('Ungültige Utility-Konfiguration.');
+  if (encoded === undefined || encoded.length > 16_384) fail('Invalid utility configuration.');
   try {
     const value = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as UtilityConfig;
-    if (!safeRevision.test(value.baseRevision)) fail('Ungültige Basisrevision.');
+    if (!safeRevision.test(value.baseRevision)) fail('Invalid base revision.');
     return value;
   } catch {
-    fail('Ungültige Utility-Konfiguration.');
+    fail('Invalid utility configuration.');
   }
 }
 
@@ -71,7 +71,7 @@ function changedPaths(baseRevision: string): string[] {
     '--no-textconv',
     `${baseRevision}..HEAD`,
   ]);
-  if (tracked.status !== 0) fail('Geänderte Dateien konnten nicht ermittelt werden.');
+  if (tracked.status !== 0) fail('Could not determine which files changed.');
   return cleanText(tracked.stdout)
     .split('\n')
     .map((value) => value.trim())
@@ -126,16 +126,15 @@ function finalize(config: UtilityConfig): void {
   rmSync(questionPath, { force: true });
 
   const unmerged = git(['diff', '--name-only', '--diff-filter=U']);
-  if (unmerged.status !== 0) fail('Merge-Konfliktstatus konnte nicht gelesen werden.');
+  if (unmerged.status !== 0) fail('Could not read the merge conflict status.');
   if (cleanText(unmerged.stdout).trim()) {
-    fail('Der Agent hat nicht alle Merge-Konflikte aufgelöst und mit git add markiert.');
+    fail('The agent did not resolve and stage all merge conflicts with git add.');
   }
   const status = git(['status', '--porcelain=v1', '-z']);
-  if (status.status !== 0) fail('Git-Status konnte nicht gelesen werden.');
+  if (status.status !== 0) fail('Could not read the Git status.');
   if (cleanText(status.stdout).length > 0) {
     const add = git(['add', '-A']);
-    if (add.status !== 0)
-      fail(`Arbeitsstand konnte nicht gesichert werden: ${cleanText(add.stderr)}`);
+    if (add.status !== 0) fail(`Could not save the working state: ${cleanText(add.stderr)}`);
     const commit = git([
       '-c',
       'user.name=Local AI B70',
@@ -145,20 +144,19 @@ function finalize(config: UtilityConfig): void {
       '-m',
       'checkpoint: local agent result',
     ]);
-    if (commit.status !== 0)
-      fail(`Checkpoint konnte nicht erstellt werden: ${cleanText(commit.stderr)}`);
+    if (commit.status !== 0) fail(`Could not create a checkpoint: ${cleanText(commit.stderr)}`);
   }
   const revisionResult = git(['rev-parse', 'HEAD']);
   const resultRevision = cleanText(revisionResult.stdout).trim();
   if (revisionResult.status !== 0 || !safeRevision.test(resultRevision))
-    fail('Ergebnisrevision konnte nicht bestimmt werden.');
+    fail('Could not determine the result revision.');
 
   const files = changedPaths(config.baseRevision);
   const editPaths = config.editPaths?.length ? config.editPaths : ['.'];
-  if (editPaths.some((path) => !safeRelative.test(path))) fail('Ungültiger Bearbeitungsbereich.');
+  if (editPaths.some((path) => !safeRelative.test(path))) fail('Invalid edit scope.');
   const forbidden = files.filter((path) => !pathAllowed(path, editPaths));
   if (forbidden.length > 0)
-    fail(`Bearbeitungsbereich überschritten: ${forbidden.slice(0, 10).join(', ')}`);
+    fail(`Changes outside the allowed edit scope: ${forbidden.slice(0, 10).join(', ')}`);
 
   const diff = git([
     'diff',
@@ -173,11 +171,10 @@ function finalize(config: UtilityConfig): void {
   const outputLimited =
     (diff.error as NodeJS.ErrnoException | undefined)?.code === 'ENOBUFS' &&
     Buffer.byteLength(String(diff.stdout ?? '')) >= MAX_OUTPUT;
-  if (diff.status !== 0 && !outputLimited) fail('Diff konnte nicht erzeugt werden.');
+  if (diff.status !== 0 && !outputLimited) fail('Could not generate the diff.');
   const diffTruncated = outputLimited || String(diff.stdout ?? '').length > MAX_OUTPUT;
   const cwd = resolve('/workspace', config.workdir ?? '.');
-  if (cwd !== '/workspace' && !cwd.startsWith('/workspace/'))
-    fail('Ungültiges Arbeitsverzeichnis.');
+  if (cwd !== '/workspace' && !cwd.startsWith('/workspace/')) fail('Invalid working directory.');
   const checks = (config.checks ?? []).slice(0, 12).map((check) => {
     const started = Date.now();
     if (!check.label || !Array.isArray(check.argv) || check.argv.length === 0) {
@@ -187,7 +184,7 @@ function finalize(config: UtilityConfig): void {
         status: 'failed',
         exitCode: null,
         durationMs: 0,
-        output: 'Ungültiger Check.',
+        output: 'Invalid check.',
       };
     }
     const result = spawnSync(check.argv[0]!, check.argv.slice(1), {
@@ -235,25 +232,24 @@ function prepareMerge(config: UtilityConfig): void {
   }
   const current = cleanText(git(['rev-parse', 'HEAD']).stdout).trim();
   if (current !== config.baseRevision)
-    fail('Konflikt-Workspace hat nicht die erwartete Zielbasis.');
+    fail('The conflict workspace does not have the expected target base revision.');
   if (cleanText(git(['status', '--porcelain=v1']).stdout).trim())
-    fail('Konflikt-Workspace ist vor der Vorbereitung nicht sauber.');
+    fail('The conflict workspace has uncommitted changes before preparation.');
   const fetch = git(['fetch', '--no-tags', config.sourceWorkspace, config.resultRevision!]);
-  if (fetch.status !== 0)
-    fail(`Ergebnis konnte nicht importiert werden: ${cleanText(fetch.stderr)}`);
+  if (fetch.status !== 0) fail(`Could not import the result: ${cleanText(fetch.stderr)}`);
   if (git(['merge-base', '--is-ancestor', config.sourceBaseRevision!, 'FETCH_HEAD']).status !== 0) {
-    fail('Das Ergebnis basiert nicht auf der gespeicherten Aufgabenbasis.');
+    fail('The result is not based on the saved task base revision.');
   }
   if (git(['merge-base', '--is-ancestor', config.sourceBaseRevision!, 'HEAD']).status !== 0) {
-    fail('Der Zielbranch enthält die gespeicherte Aufgabenbasis nicht mehr.');
+    fail('The target branch no longer contains the saved task base revision.');
   }
   const merge = git(['merge', '--no-ff', '--no-commit', '--no-stat', 'FETCH_HEAD']);
   const mergeHead = git(['rev-parse', '--quiet', '--verify', 'MERGE_HEAD']);
   if (merge.status !== 0 && mergeHead.status !== 0) {
-    fail(`Konfliktauflösung konnte nicht vorbereitet werden: ${cleanText(merge.stderr)}`);
+    fail(`Could not prepare conflict resolution: ${cleanText(merge.stderr)}`);
   }
   const conflicts = git(['diff', '--name-only', '--diff-filter=U']);
-  if (conflicts.status !== 0) fail('Konfliktdateien konnten nicht ermittelt werden.');
+  if (conflicts.status !== 0) fail('Could not identify conflicting files.');
   process.stdout.write(
     JSON.stringify({
       ok: true,
@@ -269,9 +265,9 @@ function accept(config: UtilityConfig): void {
   if (!safeRevision.test(config.resultRevision ?? '') || !config.sourceWorkspace)
     fail('Ergebnisrevision oder Quellworkspace fehlt.');
   const current = cleanText(git(['rev-parse', 'HEAD']).stdout).trim();
-  if (!safeRevision.test(current)) fail('Zielrevision konnte nicht bestimmt werden.');
+  if (!safeRevision.test(current)) fail('Could not determine the target revision.');
   if (cleanText(git(['status', '--porcelain=v1']).stdout).trim())
-    fail('Die Zielarbeitskopie enthält nicht übernommene Änderungen.');
+    fail('The target working tree contains uncommitted changes.');
   const filters = git([
     'config',
     '--local',
@@ -280,14 +276,13 @@ function accept(config: UtilityConfig): void {
   ]);
   if (filters.status === 0 && cleanText(filters.stdout).trim()) {
     fail(
-      'Die Zielarbeitskopie verwendet ausführbare Git-Filter; automatische Übernahme ist gesperrt.'
+      'The target working tree uses executable Git filters, so automatic acceptance is disabled.'
     );
   }
   const fetch = git(['fetch', '--no-tags', config.sourceWorkspace, config.resultRevision!]);
-  if (fetch.status !== 0)
-    fail(`Ergebnis konnte nicht importiert werden: ${cleanText(fetch.stderr)}`);
+  if (fetch.status !== 0) fail(`Could not import the result: ${cleanText(fetch.stderr)}`);
   const ancestry = git(['merge-base', '--is-ancestor', config.baseRevision, 'FETCH_HEAD']);
-  if (ancestry.status !== 0) fail('Das Ergebnis basiert nicht auf der gespeicherten Zielbasis.');
+  if (ancestry.status !== 0) fail('The result is not based on the saved target base revision.');
 
   // Retried merges and manual merges are successful once the exact result
   // is already contained in the checked-out target branch.
@@ -303,7 +298,7 @@ function accept(config: UtilityConfig): void {
   if (git(['merge-base', '--is-ancestor', 'HEAD', 'FETCH_HEAD']).status === 0) {
     const fastForward = git(['merge', '--ff-only', '--no-stat', 'FETCH_HEAD']);
     if (fastForward.status !== 0)
-      fail(`Ergebnis konnte nicht übernommen werden: ${cleanText(fastForward.stderr)}`);
+      fail(`Could not accept the result: ${cleanText(fastForward.stderr)}`);
     process.stdout.write(
       JSON.stringify({
         ok: true,
@@ -318,7 +313,7 @@ function accept(config: UtilityConfig): void {
   // Merge that descendant with the result, but never cross a rewritten or
   // unrelated target history and never leave a conflicted worktree behind.
   if (git(['merge-base', '--is-ancestor', config.baseRevision, 'HEAD']).status !== 0)
-    fail('Der Zielbranch enthält die gespeicherte Aufgabenbasis nicht mehr.');
+    fail('The target branch no longer contains the saved task base revision.');
   const merge = git([
     '-c',
     'user.name=Local AI B70',
@@ -337,17 +332,16 @@ function accept(config: UtilityConfig): void {
     }
     const restored = cleanText(git(['rev-parse', 'HEAD']).stdout).trim() === current;
     const clean = !cleanText(git(['status', '--porcelain=v1']).stdout).trim();
-    if (!restored || !clean)
-      fail('Fehlgeschlagene Ergebnisübernahme konnte nicht vollständig zurückgerollt werden.');
+    if (!restored || !clean) fail('Could not fully roll back the failed result acceptance.');
     fail(
-      `Ergebnis kollidiert mit Änderungen im Zielbranch: ${cleanText(merge.stderr)}`,
+      `The result conflicts with changes on the target branch: ${cleanText(merge.stderr)}`,
       'merge_conflict'
     );
   }
   const mergedHead = git(['rev-parse', 'HEAD']);
   const head = cleanText(mergedHead.stdout).trim();
   if (mergedHead.status !== 0 || !safeRevision.test(head))
-    fail('Die übernommene Zielrevision konnte nicht bestimmt werden.');
+    fail('Could not determine the accepted target revision.');
   process.stdout.write(
     JSON.stringify({ ok: true, acceptedRevision: config.resultRevision, targetHead: head })
   );

@@ -73,7 +73,7 @@ let snapshot = AgentRunSnapshotSchema.parse({
   status: 'running',
   runId,
   name: 'Nativer GUI-Test · Live-Desktop',
-  task: 'Prüfe die native C++ Oberfläche, klicke die Schaltfläche und kontrolliere das Ergebnis.',
+  task: 'Inspect the native C++ interface, click the button, and verify the result.',
   provider: 'b70-vllm',
   model: 'Qwen3.8-27B',
   thinkingLevel: 'medium',

@@ -122,7 +122,7 @@ function fakeChrome(
       case 'Runtime.evaluate':
         result.result = {
           value:
-            options.evaluate?.(String(request.params.expression)) ?? options.title ?? 'Testseite',
+            options.evaluate?.(String(request.params.expression)) ?? options.title ?? 'Test page',
         };
         break;
       case 'Page.captureScreenshot':
@@ -236,7 +236,7 @@ describe('browser preview helper', () => {
       'main > button:not([disabled])',
       'a[href="#/projects"]',
       '[data-value="a;b"]',
-      '#ergebnis\\:1',
+      '#result\\:1',
     ]) {
       expect(sanitizeSelector(selector)).toBe(selector);
     }
@@ -281,7 +281,9 @@ describe('browser preview helper', () => {
     expect(() => validatePreviewUrl('chrome://settings/')).toThrowError(BrowserError);
     expect(() => validatePreviewUrl('javascript:alert(1)')).toThrowError(BrowserError);
     expect(() => validatePreviewUrl('http://user:pass@127.0.0.1/')).toThrowError(BrowserError);
-    expect(() => validatePreviewUrl('http://127.0.0.1:8081/')).toThrowError(/8081|Inference/);
+    expect(() => validatePreviewUrl('http://127.0.0.1:8081/')).toThrowError(
+      /inference bridge port/
+    );
   });
 
   it('starts chrome inside the sandbox with bounded flags and navigates', async () => {
@@ -291,7 +293,7 @@ describe('browser preview helper', () => {
       width: 820,
       height: 1180,
     });
-    expect(info).toMatchObject({ url: expect.stringContaining('5173'), title: 'Testseite' });
+    expect(info).toMatchObject({ url: expect.stringContaining('5173'), title: 'Test page' });
     expect(fake.spawnArgs).toEqual(
       expect.arrayContaining([
         '--headless=new',
@@ -373,7 +375,7 @@ describe('browser preview helper', () => {
     try {
       await expect(rejected.navigate('http://127.0.0.1:5173/', viewport)).rejects.toMatchObject({
         code: 'connection_refused',
-        message: expect.stringContaining('Vorschau-Server'),
+        message: expect.stringContaining('preview server'),
       });
       await expect(rejected.inspect()).rejects.toMatchObject({ code: 'preview_not_open' });
       await expect(stalled.navigate('http://127.0.0.1:5173/', viewport)).rejects.toMatchObject({
@@ -381,7 +383,7 @@ describe('browser preview helper', () => {
         message: expect.stringContaining('browser_inspect'),
       });
       expect(stalled.isRunning).toBe(true);
-      await expect(stalled.inspect()).resolves.toBe('Testseite');
+      await expect(stalled.inspect()).resolves.toBe('Test page');
     } finally {
       await Promise.all([rejected.close(), stalled.close()]);
     }
@@ -395,18 +397,18 @@ describe('browser preview helper', () => {
       await expect(
         session.navigate('http://127.0.0.1:5173/#/projects', viewport)
       ).resolves.toMatchObject({ url: 'http://127.0.0.1:5173/#/projects' });
-      await expect(session.act({ kind: 'reload' })).resolves.toBe('Seite neu geladen.');
+      await expect(session.act({ kind: 'reload' })).resolves.toBe('Page reloaded.');
     } finally {
       await session.close();
     }
   });
 
   it('inspects without a selector without issuing a querySelector', async () => {
-    const fake = fakeChrome({ title: 'Ohne Selector' });
+    const fake = fakeChrome({ title: 'No selector' });
     const session = sessionWith(fake);
     await session.navigate('http://127.0.0.1:5173/', { width: 820, height: 1180 });
     const report = await session.inspect();
-    expect(report).toContain('Ohne Selector');
+    expect(report).toContain('No selector');
     const evaluations = fake.requests
       .filter((request) => request.method === 'Runtime.evaluate')
       .map((request) => String(request.params.expression));
@@ -442,7 +444,7 @@ describe('browser preview helper', () => {
     });
     const session = sessionWith(fake);
     await session.navigate('http://127.0.0.1:5173/', { width: 820, height: 1180 });
-    await expect(session.screenshot(false)).rejects.toThrowError(/verworfen/);
+    await expect(session.screenshot(false)).rejects.toThrowError(/Screenshot rejected/);
     await session.close();
   });
 
@@ -451,7 +453,7 @@ describe('browser preview helper', () => {
       evaluate: (expression) => {
         if (expression.includes('button:has-text')) return { error: 'invalid_selector' };
         if (expression.includes('#missing')) return { error: 'missing_target' };
-        return 'Testseite';
+        return 'Test page';
       },
     });
     const session = sessionWith(fake);
@@ -459,8 +461,10 @@ describe('browser preview helper', () => {
     await expect(session.act({ kind: 'click', selector: '#missing' })).rejects.toMatchObject({
       code: 'target_not_found',
     });
-    await expect(session.act({ kind: 'press', key: 'F12' })).rejects.toThrowError(/Taste/);
-    await expect(session.act({ kind: 'type', text: '' })).rejects.toThrowError(/Text/);
+    await expect(session.act({ kind: 'press', key: 'F12' })).rejects.toThrowError(/Invalid key/);
+    await expect(session.act({ kind: 'type', text: '' })).rejects.toMatchObject({
+      code: 'invalid_input',
+    });
     await expect(
       session.act({ kind: 'scroll', selector: 'button:has-text("Normal")' })
     ).rejects.toMatchObject({ code: 'invalid_selector' });
@@ -511,7 +515,7 @@ describe('browser preview helper', () => {
         return fake.handle;
       },
     });
-    await expect(session.start()).rejects.toThrowError(/Timeout|time out/i);
+    await expect(session.start()).rejects.toThrowError(/timed out/i);
     expect(fake.killed.length).toBeGreaterThan(0);
     expect(existsSync(userDataDir)).toBe(false);
   });

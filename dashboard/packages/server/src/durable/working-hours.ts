@@ -26,9 +26,7 @@ export function berlinWorkday(now: Date): string {
 
 export function assertMayStartWork(now = new Date()): void {
   if (berlinMinutes(now) >= 22 * 60 + 45)
-    throw new Error(
-      'Ab 22:45 Uhr werden keine neuen Agentenarbeiten gestartet. Bitte morgen fortsetzen.'
-    );
+    throw new Error('Agent work cannot start at or after 22:45. Please continue tomorrow.');
 }
 
 function dailyDeadline(now: Date): number {
@@ -71,7 +69,7 @@ export function agentRunDeadline(
 }
 
 export const RUN_TIME_REMINDERS = {
-  50: 'Du hast 50 Prozent deiner verfügbaren Laufzeit verbraucht. Prüfe den Fortschritt und plane die verbleibende Zeit.',
-  80: 'Du hast 80 Prozent deiner verfügbaren Laufzeit verbraucht. Konzentriere dich auf die wichtigsten offenen Schritte, die nötigen Prüfungen und den Abschluss.',
-  90: 'Du hast 90 Prozent deiner verfügbaren Laufzeit verbraucht. Beginne keine neue Arbeit mehr. Sichere den aktuellen Stand und gib deine Abschlussmeldung aus.',
+  50: 'You have used 50 percent of your available runtime. Review your progress and plan the remaining time.',
+  80: 'You have used 80 percent of your available runtime. Focus on the most important remaining steps, the necessary checks, and wrapping up.',
+  90: 'You have used 90 percent of your available runtime. Start no new work. Save your progress and report the final status.',
 } as const;

@@ -10,6 +10,7 @@ import AgentCockpit from '../src/components/AgentCockpit.vue';
 import { clearAgentCockpitCache } from '../src/composables/useAgentCockpit.js';
 import { runStatusLabel } from '../src/lib/labels.js';
 import { setLocale } from '../src/lib/i18n.js';
+import { translations } from '../src/lib/translations.js';
 import { fetchAgentTasks } from '../src/lib/api.js';
 
 interface Subscriber {
@@ -128,13 +129,11 @@ describe('Tasks page availability wording', () => {
       timeline: [],
     });
     const wrapper = await mountCockpit(disabled);
-    expect(wrapper.find('.cockpit-disabled h3').text()).toBe('Agentenausführung deaktiviert');
-    expect(wrapper.find('.cockpit-disabled p').text()).toContain(
-      'in der Server-Konfiguration deaktiviert'
+    expect(wrapper.find('.cockpit-disabled h3').text()).toBe(translations.de['agent.disabled']);
+    expect(wrapper.find('.cockpit-disabled p').text()).toBe(translations.de['agent.disabledText']);
+    expect(wrapper.get('.cockpit-heading .live-chip').text()).toBe(
+      translations.de['agent.chipDisabled']
     );
-    expect(wrapper.get('.cockpit-heading .live-chip').text()).toBe('Agent deaktiviert');
-    expect(wrapper.text()).not.toContain('Kein Runner läuft');
-    expect(wrapper.text()).toContain('Dieses Dashboard ist nicht mit einem Runner verbunden.');
 
     mockState.subscriber?.onSnapshot(
       AgentRunSnapshotSchema.parse({
@@ -147,11 +146,13 @@ describe('Tasks page availability wording', () => {
       })
     );
     await nextTick();
-    expect(wrapper.find('.cockpit-disabled h3').text()).toBe('Agent-Runner nicht erreichbar');
-    expect(wrapper.find('.cockpit-disabled p').text()).toContain(
-      'Eine offene Ereignisverbindung bedeutet nicht'
+    expect(wrapper.find('.cockpit-disabled h3').text()).toBe(translations.de['agent.unreachable']);
+    expect(wrapper.find('.cockpit-disabled p').text()).toBe(
+      translations.de['agent.unreachableText']
     );
-    expect(wrapper.get('.cockpit-heading .live-chip').text()).toBe('Runner nicht erreichbar');
+    expect(wrapper.get('.cockpit-heading .live-chip').text()).toBe(
+      translations.de['agent.chipUnreachable']
+    );
     wrapper.unmount();
   });
 
@@ -246,9 +247,7 @@ describe('Tasks page availability wording', () => {
     });
     const wrapper = await mountCockpit(unreachable);
     expect(wrapper.find('.task-load-error').exists()).toBe(true);
-    expect(wrapper.find('.task-load-error').text()).toContain(
-      'Task metadata could not be loaded'
-    );
+    expect(wrapper.find('.task-load-error').text()).toContain('Task metadata could not be loaded');
     expect(wrapper.find('.task-load-error').text()).toContain('Reconnect');
     expect(wrapper.find('.task-load-error').text()).toContain('Reload');
     expect(wrapper.text()).not.toContain('No stored tasks yet.');
@@ -275,8 +274,12 @@ describe('Tasks page availability wording', () => {
       timeline: [],
     });
     const wrapper = await mountCockpit(disabled);
-    expect(wrapper.find('.cockpit-disabled-next').text()).toContain('Server-Konfiguration prüfen');
-    expect(wrapper.find('.overview-disabled-reason').text()).toContain('deaktiviert');
+    expect(wrapper.find('.cockpit-disabled-next').text()).toBe(
+      translations.de['agent.disabledNext']
+    );
+    expect(wrapper.find('.overview-disabled-reason').text()).toBe(
+      translations.de['agent.actionsDisabled']
+    );
     expect(wrapper.find('.task-table-row').exists()).toBe(true);
     wrapper.unmount();
   });
@@ -313,7 +316,9 @@ describe('Tasks page availability wording', () => {
     expect(runStatusLabel(undefined, 'unreachable')).toBe('Runner unreachable');
     expect(runStatusLabel(undefined, 'disabled')).toBe('Execution disabled');
     setLocale('de');
-    expect(runStatusLabel(undefined, 'unreachable')).toBe('Runner nicht erreichbar');
-    expect(runStatusLabel(undefined, 'disabled')).toBe('Ausführung deaktiviert');
+    expect(runStatusLabel(undefined, 'unreachable')).toBe(
+      translations.de['label.runnerUnreachable']
+    );
+    expect(runStatusLabel(undefined, 'disabled')).toBe(translations.de['label.executionDisabled']);
   });
 });

@@ -408,7 +408,7 @@ export class PiAgentManager implements AgentController {
         id: randomUUID(),
         at: startedAt,
         kind: 'task',
-        title: 'Aufgabe',
+        title: 'Task',
         ...(inputImages === undefined ? {} : { images: inputImages }),
         text: input.task,
         state: 'complete',
@@ -487,7 +487,7 @@ export class PiAgentManager implements AgentController {
       id: idempotencyKey,
       at: this.now().toISOString(),
       kind: 'steering',
-      title: 'Dein Kommentar · wartet auf Zustellung',
+      title: 'Your comment · awaiting delivery',
       text: message,
       state: 'queued',
     };
@@ -497,7 +497,7 @@ export class PiAgentManager implements AgentController {
       await this.sendCommand({ type: 'steer', message });
       return this.snapshot();
     } catch (error) {
-      this.replaceItem({ ...item, title: 'Kommentar abgelehnt', state: 'error' });
+      this.replaceItem({ ...item, title: 'Comment rejected', state: 'error' });
       this.setState({ pendingSteering: Math.max(0, this.state.pendingSteering - 1) });
       throw error;
     }
@@ -513,10 +513,14 @@ export class PiAgentManager implements AgentController {
     }
     if (this.cancelling) return this.snapshot();
     this.cancelling = true;
-    this.setState({ status: 'cancelling', pendingSteering: 0, reason: 'Run wird beendet.' });
+    this.setState({ status: 'cancelling', pendingSteering: 0, reason: 'Cancelling run.' });
     for (const item of [...this.timeline]) {
       if (item.kind === 'steering' && item.state === 'queued') {
-        this.replaceItem({ ...item, title: 'Kommentar nicht mehr zugestellt', state: 'error' });
+        this.replaceItem({
+          ...item,
+          title: 'Comment could no longer be delivered',
+          state: 'error',
+        });
       }
     }
     try {
@@ -530,7 +534,7 @@ export class PiAgentManager implements AgentController {
         status: 'cancelled',
         finishedAt: this.now().toISOString(),
         pendingSteering: 0,
-        reason: 'Run wurde abgebrochen.',
+        reason: 'Run cancelled.',
       });
       return this.snapshot();
     } finally {
@@ -639,7 +643,7 @@ export class PiAgentManager implements AgentController {
         id: randomUUID(),
         at: this.now().toISOString(),
         kind: 'error',
-        title: 'Ungültige Pi-RPC-Antwort',
+        title: 'Invalid Pi RPC response',
         text: boundedText(line),
         state: 'error',
       });
@@ -745,7 +749,7 @@ export class PiAgentManager implements AgentController {
         id: randomUUID(),
         at: this.now().toISOString(),
         kind: 'task',
-        title: 'Aufgabe',
+        title: 'Task',
         text: boundedText(String(envelope.event.message ?? '')),
         state: 'complete',
       });
@@ -843,7 +847,7 @@ export class PiAgentManager implements AgentController {
           id: randomUUID(),
           at: this.now().toISOString(),
           kind: 'compaction',
-          title: `Kontextkomprimierung · ${limitedString(event.reason, 200) ?? 'gestartet'}`,
+          title: `Compacting context · ${limitedString(event.reason, 200) ?? 'started'}`,
           state: 'running',
         });
         break;
@@ -852,8 +856,7 @@ export class PiAgentManager implements AgentController {
           id: randomUUID(),
           at: this.now().toISOString(),
           kind: 'compaction',
-          title:
-            event.aborted === true ? 'Kontextkomprimierung abgebrochen' : 'Kontext komprimiert',
+          title: event.aborted === true ? 'Context compaction aborted' : 'Context compacted',
           text:
             event.errorMessage === undefined ? undefined : boundedText(String(event.errorMessage)),
           state: event.errorMessage === undefined ? 'complete' : 'error',
@@ -865,7 +868,7 @@ export class PiAgentManager implements AgentController {
           id: randomUUID(),
           at: this.now().toISOString(),
           kind: 'retry',
-          title: `Wiederholungsversuch ${String(event.attempt ?? '')}`.trim(),
+          title: `Retry ${String(event.attempt ?? '')}`.trim(),
           text:
             event.errorMessage === undefined ? undefined : boundedText(String(event.errorMessage)),
           state: 'queued',
@@ -876,7 +879,7 @@ export class PiAgentManager implements AgentController {
           id: randomUUID(),
           at: this.now().toISOString(),
           kind: 'error',
-          title: 'Pi-Erweiterungsfehler',
+          title: 'Pi extension error',
           text: event.error === undefined ? undefined : boundedText(String(event.error)),
           state: 'error',
         });
@@ -904,7 +907,7 @@ export class PiAgentManager implements AgentController {
       (item) => item.kind === 'steering' && item.state === 'queued' && item.text === content
     );
     if (queued !== undefined) {
-      this.replaceItem({ ...queued, title: 'Dein Kommentar · zugestellt', state: 'complete' });
+      this.replaceItem({ ...queued, title: 'Your comment · delivered', state: 'complete' });
       this.options.onSteeringConfirmed?.(queued.id);
     }
   }
@@ -982,7 +985,7 @@ export class PiAgentManager implements AgentController {
         id: randomUUID(),
         at: this.now().toISOString(),
         kind: 'notice',
-        title: 'Sub-Agenten · Integration',
+        title: 'Subagents · integration',
         text: boundedText(
           typeof message.content === 'string' ? message.content : pretty(message.content)
         ),
@@ -1150,7 +1153,7 @@ export class PiAgentManager implements AgentController {
           id: randomUUID(),
           at: this.now().toISOString(),
           kind: 'notice',
-          title: 'Bild nicht gespeichert',
+          title: 'Image not saved',
           text: imageStorageFailureReason(error),
           state: 'error',
         });

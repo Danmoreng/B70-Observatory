@@ -90,7 +90,7 @@ describe('generateTaskTitle', () => {
     expect(request.body.chat_template_kwargs).toEqual({ enable_thinking: false });
     const messages = request.body.messages as Array<{ role: string; content: string }>;
     expect(messages.at(-1)!.content).toContain('off-by-one error in the chart axis');
-    expect(messages.at(-1)!.content).toContain('Titel');
+    expect(messages.at(-1)!.content).toContain('Generate a short, descriptive title');
   });
 
   it('cleans quotes, extra lines and trailing punctuation from the model answer', async () => {

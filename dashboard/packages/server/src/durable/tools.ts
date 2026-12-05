@@ -13,7 +13,7 @@ export function createDashboardTools(browser: boolean, desktop = false) {
   tools.push(
     defineTool({
       name: 'ask_user',
-      description: 'Stelle eine notwendige Rückfrage und warte auf die Antwort des Nutzers.',
+      description: 'Ask a necessary follow-up question and wait for the user to answer.',
       parameters: obj({ question: str({ minLength: 1, maxLength: 16384 }) }),
       executionMode: 'sequential',
       async execute(args, api, context) {
@@ -66,12 +66,12 @@ export function createDashboardTools(browser: boolean, desktop = false) {
       {
         key: 'b70-tools',
         render: () =>
-          'Du arbeitest in /workspace in einer isolierten Entwicklungsumgebung. Nutze read, edit, write und bash. Bilder aus read, Browser- und Desktop-Tools kannst du sehen. ' +
-          'Bei generate_image reicht prompt. Setze directory auf den Zielordner, wenn die App Bilder dort erwartet. Verwende den zurückgegebenen webPath direkt in der App. Mit read und previewPath kannst du das Bild später erneut ansehen. Für zusätzliche Bildbearbeitung stehen magick und ffmpeg in bash bereit. ' +
+          'You are working in /workspace in an isolated development environment. Use read, edit, write, and bash. You can view images returned by read and the browser and desktop tools. ' +
+          'For generate_image, only prompt is required. Set directory to the destination folder if the app expects images there. Use the returned webPath directly in the app. You can view the image again later with read and previewPath. For additional image editing, magick and ffmpeg are available through bash. ' +
           (desktop
-            ? 'Für native GUI-Tests: baue die Anwendung mit bash, starte desktop_start und desktop_launch, prüfe mit desktop_observe und desktop_action. Verwende für Eingaben die snapshot-ID und Pixelkoordinaten des neuesten Desktop-Bildes. Eine neue Laufzeit hat einen neuen Desktop; Quellcode bleibt im Workspace erhalten. '
+            ? 'For native GUI testing, build the app with bash, start it using desktop_start and desktop_launch, and verify it using desktop_observe and desktop_action. For inputs, use the snapshot ID and pixel coordinates from the latest desktop image. A new runtime starts with a new desktop, while source code persists in the workspace. '
             : '') +
-          'Beende einen Auftrag erst nach passenden Prüfungen. Stelle nötige Rückfragen mit ask_user. Nutzer-Einwürfe ändern den laufenden Auftrag. Keine externen Netzwerkverbindungen. Nutze nur die tatsächlich angebotenen Werkzeuge.',
+          'Complete a task only after running the appropriate checks. Use ask_user for necessary follow-up questions. User interruptions steer the current task. Do not make external network connections. Use only the tools provided.',
       },
     ],
   });

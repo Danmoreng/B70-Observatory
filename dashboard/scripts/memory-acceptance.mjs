@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { tsImport } from 'tsx/esm/api';
 import { buildApp } from '../packages/server/dist/app.js';
 import { loadServerConfig } from '../packages/server/dist/config.js';
 import { AgentTaskStore } from '../packages/server/dist/runner/task-store.js';
@@ -13,6 +14,7 @@ import { CpuMemoryEmbedder } from '../packages/server/dist/memory/embedding.js';
 import { memoryControl } from '../packages/server/dist/memory/controller.js';
 import { AgentRunSnapshotSchema, SERVICE_NAME } from '../packages/contracts/dist/index.js';
 import { openBrowser, until, pause } from './lib/browser-cdp.mjs';
+const { translations } = await tsImport('../packages/web/src/lib/translations.ts', import.meta.url);
 const output = resolve(process.argv[2] ?? 'build/memory-acceptance');
 mkdirSync(output, { recursive: true });
 const root = mkdtempSync(join(tmpdir(), 'b70-memory-browser-'));
@@ -206,7 +208,7 @@ try {
   await browser.capture(join(output, '01-memory.png'));
   await value(
     '.memory-filters input[type=search]',
-    'Wie kann ich das Projekt kompilieren und die Typen prüfen?'
+    'How do I build the project and check its types?'
   );
   await browser.evaluate("document.querySelector('.memory-filters').requestSubmit()");
   await until(
@@ -332,7 +334,7 @@ try {
   await loaded();
   assert(
     await browser.evaluate(
-      "document.querySelector('.memory-heading')?.textContent.includes('Neue Erinnerung')"
+      `document.querySelector('.memory-heading')?.textContent.includes(${JSON.stringify(translations.de['memory.new'])})`
     )
   );
   assert(await browser.evaluate('document.documentElement.scrollWidth<=innerWidth+1'));

@@ -94,13 +94,13 @@ export interface SystemCollectorOptions {
 const DEFAULT_INTERVAL_MS = 5_000;
 const DEFAULT_TIMEOUT_MS = 2_000;
 
-/** German labels for the GPU attributes, shared with the health check. */
+/** Labels for the GPU attributes, shared with the health check. */
 const MISSING_GPU_LABELS: Record<GpuMissingField, string> = {
-  utilization: 'Auslastung',
+  utilization: 'Utilization',
   vram: 'VRAM',
-  temperature: 'Temperatur',
-  power: 'Leistungsaufnahme',
-  clock: 'Takt',
+  temperature: 'Temperature',
+  power: 'Power draw',
+  clock: 'Clock speed',
 };
 
 /**
@@ -296,7 +296,7 @@ export class SystemCollector {
     if (this.state.lastSuccessAtMs === undefined) {
       return {
         status: 'error',
-        message: this.lastFailureMessage ?? 'Noch keine erfolgreiche Erfassung des Systemzustands',
+        message: this.lastFailureMessage ?? 'System state has not been collected successfully yet',
       };
     }
     if (nowMs - this.state.lastSuccessAtMs > this.staleAfterMs) {
@@ -315,15 +315,15 @@ export class SystemCollector {
         status: 'degraded',
         message: truncate(
           state.message !== undefined
-            ? `Systemzustand veraltet: ${state.message}`
-            : 'Systemzustand veraltet (letzte Erfassung verpasst)'
+            ? `System state is stale: ${state.message}`
+            : 'System state is stale (missed the last collection)'
         ),
       };
     }
     return {
       name: 'system',
       status: 'error',
-      message: truncate(`Systemzustand nicht verfügbar: ${state.message ?? 'unbekannter Fehler'}`),
+      message: truncate(`System state unavailable: ${state.message ?? 'unknown error'}`),
     };
   }
 
@@ -339,9 +339,7 @@ export class SystemCollector {
       return {
         name: 'gpu',
         status: 'error',
-        message: truncate(
-          `GPU-Zustand nicht zuverlässig: ${state.message ?? 'Systemquelle fehlgeschlagen'}`
-        ),
+        message: truncate(`GPU state is unreliable: ${state.message ?? 'system source failed'}`),
       };
     }
     if (state.status === 'stale') {
@@ -350,8 +348,8 @@ export class SystemCollector {
         status: 'degraded',
         message:
           state.message !== undefined
-            ? truncate(`GPU-Werte veraltet: ${state.message}`)
-            : 'GPU-Werte veraltet (letzte Erfassung verpasst)',
+            ? truncate(`GPU values are stale: ${state.message}`)
+            : 'GPU values are stale (missed the last collection)',
       };
     }
     const gpu = this.latest?.gpu;
@@ -359,7 +357,7 @@ export class SystemCollector {
       return {
         name: 'gpu',
         status: 'degraded',
-        message: 'GPU-Zustand wurde noch nicht erfasst',
+        message: 'GPU state has not been collected yet',
       };
     }
     if (!gpu.available) {
@@ -370,10 +368,10 @@ export class SystemCollector {
       return {
         name: 'gpu',
         status: 'degraded',
-        message: truncate(`GPU teilsichtbar (nicht verfügbar: ${missing})`),
+        message: truncate(`Partial GPU data (unavailable: ${missing})`),
       };
     }
-    return { name: 'gpu', status: 'ok', message: `Schnittstelle ${gpu.card ?? 'xe'} lesbar` };
+    return { name: 'gpu', status: 'ok', message: `Interface ${gpu.card ?? 'xe'} is readable` };
   }
 
   /**
@@ -390,14 +388,14 @@ export class SystemCollector {
     try {
       const candidate = await this.gather(controller.signal);
       if (controller.signal.aborted) {
-        throw new SystemSourceError('timeout', `timeout nach ${this.timeoutMs} ms`);
+        throw new SystemSourceError('timeout', `timed out after ${this.timeoutMs} ms`);
       }
       // stop() invalidates the active collection; a signal consumer may
       // have resolved anyway, so re-check before publishing (M4A rule).
       if (this.activeController !== controller) return;
       const validated = SystemSnapshotSchema.safeParse(candidate);
       if (!validated.success) {
-        throw new SystemSourceError('invalid', 'Systemwerte außerhalb des Datenvertrags');
+        throw new SystemSourceError('invalid', 'System values are outside the data contract');
       }
       this.state.lastSuccessAtMs = this.nowImpl().getTime();
       this.lastFailureMessage = undefined;
@@ -408,11 +406,11 @@ export class SystemCollector {
         error instanceof SystemSourceError
           ? error
           : controller.signal.aborted
-            ? new SystemSourceError('timeout', `timeout nach ${this.timeoutMs} ms`)
-            : new SystemSourceError('unreachable', 'Systemquellen nicht erreichbar');
+            ? new SystemSourceError('timeout', `timed out after ${this.timeoutMs} ms`)
+            : new SystemSourceError('unreachable', 'System sources unreachable');
       this.lastFailureMessage =
         failure.code === 'unreachable'
-          ? 'Systemquellen nicht erreichbar (interne Fehlerquelle)'
+          ? 'System sources unreachable (internal error)'
           : failure.message;
       this.options.log?.('warn', 'system telemetry source unavailable', {
         code: failure.code,
@@ -538,7 +536,7 @@ export class SystemCollector {
     if (cpu === undefined && memory === undefined && disk === undefined) {
       throw new SystemSourceError(
         'unavailable',
-        'Systemquellen nicht lesbar (/proc/stat, /proc/meminfo, statfs)'
+        'System sources are unreadable (/proc/stat, /proc/meminfo, statfs)'
       );
     }
 
@@ -563,7 +561,7 @@ export class SystemCollector {
     } catch {
       return {
         available: false,
-        reason: 'GPU-Zustand konnte im Fehlerfall nicht ermittelt werden',
+        reason: 'Could not determine GPU state after the collection failed',
       };
     }
   }

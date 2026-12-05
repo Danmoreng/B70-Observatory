@@ -2,6 +2,7 @@ import { setLocale } from '../src/lib/i18n.js';
 import { flushPromises, mount } from '@vue/test-utils';
 import { expect, it, vi } from 'vitest';
 import ComfyDesk from '../src/studio/ComfyDesk.vue';
+import { studioGerman } from '../src/studio/copy.js';
 import { draft, currentImage, followQueue } from '../src/studio/desk.js';
 
 it('uses the integrated API for the large prompt editor, a manual job, gallery and original download', async () => {
@@ -181,21 +182,21 @@ it('uses the integrated API for the large prompt editor, a manual job, gallery a
     expect(view.get('.desk-preview img').attributes('src')).toContain(olderImage.id);
     setLocale('de');
     await flushPromises();
-    expect(view.get('.desk-section-title').text()).toContain('Parameter');
-    expect(view.get('[aria-label="Bildbreite"]').element).toBeTruthy();
-    expect(view.get('[aria-label="Rauschen Start"]').element).toBeTruthy();
+    expect(view.get('.desk-section-title').text()).toContain(studioGerman.Parameters);
+    expect(view.get(`[aria-label="${studioGerman['Image width']}"]`).element).toBeTruthy();
+    expect(view.get(`[aria-label="${studioGerman['Noise start']}"]`).element).toBeTruthy();
     expect(
       view
         .findAll('.desk-result [data-image-action]')
         .map((button) => button.attributes('data-image-action'))
     ).toEqual(['reuse', 'edit', 'download']);
     expect(view.get('[data-image-action="reuse"]').attributes('aria-label')).toBe(
-      'Prompt und Einstellungen übernehmen'
+      studioGerman['Reuse prompt & settings']
     );
-    const modes = view.get('[aria-label="Bildmodus"]').findAll('button');
+    const modes = view.get(`[aria-label="${studioGerman['Generation mode']}"]`).findAll('button');
     await modes[1]!.trigger('click');
     expect(draft.mode).toBe('edit');
-    expect(view.get('.desk-generate').text()).toBe('Bearbeitung generieren');
+    expect(view.get('.desk-generate').text()).toBe(studioGerman['Generate edit']);
     await modes[0]!.trigger('click');
     expect(draft.mode).toBe('generate');
     setLocale('en');

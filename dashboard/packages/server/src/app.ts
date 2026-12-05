@@ -249,7 +249,9 @@ export function buildApp(options: AppOptions): FastifyInstance {
       checks.push({ name: 'gateway', status: 'ok' });
     }
     if (options.database !== undefined) {
-      checks.push(integrity?.status === 'error' ? integrity : databaseHealthCheck(options.database));
+      checks.push(
+        integrity?.status === 'error' ? integrity : databaseHealthCheck(options.database)
+      );
     }
     if (options.telemetry !== undefined) {
       checks.push(options.telemetry.collector.healthCheck());
@@ -262,7 +264,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
       const gpu = options.telemetry.collector.gpuProbe;
       checks.push(
         gpu.available
-          ? { name: 'gpu', status: 'ok', message: 'Schnittstelle verfügbar' }
+          ? { name: 'gpu', status: 'ok', message: 'Interface available' }
           : { name: 'gpu', status: 'degraded', message: gpu.reason }
       );
     }

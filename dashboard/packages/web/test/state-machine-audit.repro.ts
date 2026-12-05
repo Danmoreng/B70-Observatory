@@ -12,7 +12,11 @@ import {
   type DurableTaskList,
   type DurableTraceEvent,
 } from '@observatory/contracts';
-import { useAgentCockpit, clearAgentCockpitCache, type AgentCockpitState } from '../src/composables/useAgentCockpit.js';
+import {
+  useAgentCockpit,
+  clearAgentCockpitCache,
+  type AgentCockpitState,
+} from '../src/composables/useAgentCockpit.js';
 import * as api from '../src/lib/api.js';
 import AgentCockpit from '../src/components/AgentCockpit.vue';
 import { appRoute } from '../src/composables/useAppRoute.js';
@@ -51,7 +55,9 @@ vi.mock('../src/lib/api.js', () => ({
   fetchAgentRunResult: vi.fn(async () => undefined),
   fetchAgentRunTrace: vi.fn(async () => ({ runId: '', items: [], hasMore: false })),
   collectAgentRunTrace: vi.fn(async () => []),
-  acceptAgentRunResult: vi.fn((input: unknown) => mockState.acceptImpl?.(input) ?? Promise.resolve()),
+  acceptAgentRunResult: vi.fn(
+    (input: unknown) => mockState.acceptImpl?.(input) ?? Promise.resolve()
+  ),
   mergeAgentRunResult: vi.fn((input: unknown) => mockState.mergeImpl?.(input) ?? Promise.resolve()),
   deleteAgentTask: vi.fn(async () => true),
   startAgentRun: vi.fn(async () => mockState.snapshot),
@@ -81,7 +87,7 @@ const idle = AgentRunSnapshotSchema.parse({
 function taskSummary(id: string, runId: string, version: number) {
   return {
     id,
-    title: id === taskA ? 'Aufgabe A' : 'Aufgabe B',
+    title: id === taskA ? 'Task A' : 'Task B',
     status: 'open' as const,
     version,
     createdAt: '2026-09-13T09:00:00.000Z',
@@ -148,7 +154,9 @@ afterEach(() => {
 // against ce1756b are evidence; these tests are not a production change.
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => { resolve = done; });
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
   return { promise, resolve };
 }
 const mounted: Array<{ unmount(): void }> = [];
@@ -174,9 +182,14 @@ describe('state machine audit: selection invariants', () => {
   it('must not retain task A as the actionable detail while task B is loading', async () => {
     const detail = mockState.details.get(taskA)!;
     const running = { ...detail.task.latestRun, status: 'running' as const };
-    mockState.details.set(taskA, DurableTaskDetailSchema.parse({
-      ...detail, task: { ...detail.task, latestRun: running }, runs: [running],
-    }));
+    mockState.details.set(
+      taskA,
+      DurableTaskDetailSchema.parse({
+        ...detail,
+        task: { ...detail.task, latestRun: running },
+        runs: [running],
+      })
+    );
     mockState.tasks = DurableTaskListSchema.parse({
       items: [{ ...detail.task, latestRun: running }, mockState.tasks.items[1]],
       activeTaskIds: [taskA],
@@ -198,8 +211,7 @@ describe('state machine audit: selection invariants', () => {
 
   it('must ignore an older task-list response after a newer one has arrived', async () => {
     const oldResponse = deferred<DurableTaskList>();
-    vi.mocked(api.fetchAgentTasks)
-      .mockImplementationOnce(() => oldResponse.promise);
+    vi.mocked(api.fetchAgentTasks).mockImplementationOnce(() => oldResponse.promise);
     // The mount request captured an empty list. Tasks were created before a
     // second (for example SSE-triggered) refresh returns the current list.
     const state = await openHarness();
@@ -251,14 +263,22 @@ describe('state machine audit: selection invariants', () => {
     mounted[0]!.unmount();
     mounted.splice(0);
     const detail = mockState.details.get(taskA)!;
-    response.resolve(DurableTaskDetailSchema.parse({
-      ...detail,
-      task: { ...detail.task, latestRun: { ...detail.task.latestRun, status: 'running' } },
-      steering: [{
-        id: taskB, runId: runA, text: 'Pending delivery', status: 'stored',
-        createdAt: '2026-09-13T10:00:00.000Z', updatedAt: '2026-09-13T10:00:00.000Z',
-      }],
-    }));
+    response.resolve(
+      DurableTaskDetailSchema.parse({
+        ...detail,
+        task: { ...detail.task, latestRun: { ...detail.task.latestRun, status: 'running' } },
+        steering: [
+          {
+            id: taskB,
+            runId: runA,
+            text: 'Pending delivery',
+            status: 'stored',
+            createdAt: '2026-09-13T10:00:00.000Z',
+            updatedAt: '2026-09-13T10:00:00.000Z',
+          },
+        ],
+      })
+    );
     await pending;
     const callsAfterUnmount = vi.mocked(api.fetchAgentTasks).mock.calls.length;
     await vi.advanceTimersByTimeAsync(1000);
@@ -271,18 +291,37 @@ describe('state machine audit: selection invariants', () => {
     const detail = mockState.details.get(taskA)!;
     const currentRun = { ...detail.task.latestRun, id: '44444444-4444-4444-8444-444444444444' };
     const historyB = { ...detail.task.latestRun, id: runB };
-    mockState.details.set(taskA, DurableTaskDetailSchema.parse({
-      ...detail, task: { ...detail.task, latestRun: currentRun },
-      runs: [detail.task.latestRun, historyB, currentRun],
-    }));
+    mockState.details.set(
+      taskA,
+      DurableTaskDetailSchema.parse({
+        ...detail,
+        task: { ...detail.task, latestRun: currentRun },
+        runs: [detail.task.latestRun, historyB, currentRun],
+      })
+    );
     appRoute.taskId = taskA;
     const wrapper = mount(AgentCockpit, {
-      global: { stubs: Object.fromEntries([
-        'AgentImagePicker', 'AgentDictation', 'AppDialog', 'AgentRunSummary',
-        'AgentTaskInput', 'AgentPendingMessages', 'AgentTaskList', 'AgentTimeline',
-        'AgentDesktopPanel', 'AgentResultPanel', 'AgentLiveChanges', 'AgentTaskMetrics',
-        'AgentReviewPanel', 'AgentReleasePanel', 'AgentAppPanel',
-      ].map((name) => [name, true])) },
+      global: {
+        stubs: Object.fromEntries(
+          [
+            'AgentImagePicker',
+            'AgentDictation',
+            'AppDialog',
+            'AgentRunSummary',
+            'AgentTaskInput',
+            'AgentPendingMessages',
+            'AgentTaskList',
+            'AgentTimeline',
+            'AgentDesktopPanel',
+            'AgentResultPanel',
+            'AgentLiveChanges',
+            'AgentTaskMetrics',
+            'AgentReviewPanel',
+            'AgentReleasePanel',
+            'AgentAppPanel',
+          ].map((name) => [name, true])
+        ),
+      },
     });
     mounted.push(wrapper);
     await flushPromises();
@@ -299,10 +338,15 @@ describe('state machine audit: selection invariants', () => {
       .mockImplementationOnce(() => newer.promise);
     const oldSelection = vm.selectRun(runA);
     const newSelection = vm.selectRun(runB);
-    const trace = (runId: string): DurableTraceEvent[] => [DurableTraceEventSchema.parse({
-      id: 1, runId, sequence: 1, recordedAt: '2026-11-07T12:00:00.000Z',
-      event: { operation: 'reset', sequence: 1, snapshot: { ...idle, sequence: 1, runId } },
-    })];
+    const trace = (runId: string): DurableTraceEvent[] => [
+      DurableTraceEventSchema.parse({
+        id: 1,
+        runId,
+        sequence: 1,
+        recordedAt: '2026-11-07T12:00:00.000Z',
+        event: { operation: 'reset', sequence: 1, snapshot: { ...idle, sequence: 1, runId } },
+      }),
+    ];
     newer.resolve(trace(runB));
     await newSelection;
     older.resolve(trace(runA));

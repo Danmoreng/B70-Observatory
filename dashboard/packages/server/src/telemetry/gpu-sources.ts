@@ -20,7 +20,7 @@ import { findIntelXeCards, type GpuProbeIo } from './gpu-probe.js';
  * Honesty rule: a field is only reported when the interface actually
  * exposes it with a finite, in-range value. Anything else stays absent and
  * surfaces in `missing`, so the dashboard can render an explicit
- * "nicht verfügbar" instead of a fabricated zero. No DRM device is opened,
+ * "unavailable" instead of a fabricated zero. No DRM device is opened,
  * no ioctl is issued and no child process is spawned.
  */
 
@@ -68,12 +68,12 @@ export async function collectGpuValues(io: GpuProbeIo, signal?: AbortSignal): Pr
   } catch (error) {
     if (error instanceof Error && error.name === 'AbortError') throw error;
     return unavailable(
-      `GPU-Schnittstelle nicht lesbar (${(error as Error).message}) – GPU-Werte bleiben ausgeblendet`
+      `GPU interface is unreadable (${(error as Error).message}). GPU values are hidden.`
     );
   }
   if (cards.length === 0) {
     return unavailable(
-      'Kein Intel-GPU (Treiber „xe“) unter /sys/class/drm gefunden – GPU-Werte bleiben ausgeblendet'
+      'No Intel GPU using the xe driver found under /sys/class/drm. GPU values are hidden.'
     );
   }
 
@@ -148,7 +148,7 @@ export async function collectGpuValues(io: GpuProbeIo, signal?: AbortSignal): Pr
       const hwmonName = card.hwmonDir !== undefined ? ` (${card.hwmonDir.split('/').at(-1)})` : '';
       if (Object.keys(values).length === 0) {
         return unavailable(
-          `Intel-GPU ${card.cardName}${hwmonName} liefert über die bekannten sysfs-Pfade keine einheitenklaren Werte (gpu_busy_percent, mem_info_vram_*, power1_input, temp*_input fehlen)`
+          `Intel GPU ${card.cardName}${hwmonName} exposes no values with known units at the expected sysfs paths (gpu_busy_percent, mem_info_vram_*, power1_input, temp*_input are missing)`
         );
       }
       return {
@@ -161,11 +161,11 @@ export async function collectGpuValues(io: GpuProbeIo, signal?: AbortSignal): Pr
   } catch (error) {
     if (error instanceof Error && error.name === 'AbortError') throw error;
     return unavailable(
-      `GPU-Werteschnittstelle nicht lesbar (${(error as Error).message}) – GPU-Werte bleiben ausgeblendet`
+      `GPU metrics interface is unreadable (${(error as Error).message}). GPU values are hidden.`
     );
   }
 
   return unavailable(
-    'Intel-GPU (Treiber „xe“) gefunden, aber ohne lesbare Werteschnittstelle – GPU-Werte bleiben ausgeblendet'
+    'Intel GPU using the xe driver found without a readable metrics interface. GPU values are hidden.'
   );
 }

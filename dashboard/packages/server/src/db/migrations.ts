@@ -7,7 +7,7 @@ import { DatabaseError } from './errors.js';
  * Conventions (M2 + review rework):
  * - Migrations only ever ADD or EXTEND. They are never rolled back;
  *   "down" migrations are intentionally not supported (project brief:
- *   "vorwärts laufende Migrationen").
+ *   "forward-only migrations").
  * - Each migration runs in its **own transaction together with its
  *   `schema_migrations` bookkeeping row** (review finding 6). A successful
  *   earlier migration therefore survives a later failure and is not

@@ -41,7 +41,7 @@ describe('project architecture', () => {
       point: { x: 0.25, y: 0.5 },
     });
     expect(target.label).toBe('Project overview');
-    expect(target.breadcrumbs).toEqual(['Observatory', 'Interface', 'Project overview']);
+    expect(target.breadcrumbs).toEqual(['Observatory', 'UI', 'Project overview']);
     expect(architectureContext(target)).toContain('x=25%, y=50%');
     expect(() => validateArchitectureTarget(map, { ...target, revision: 'b'.repeat(40) })).toThrow(
       'map changed'

@@ -1151,7 +1151,7 @@ export class AgentTaskStore {
               id: message.id,
               at: message.created_at,
               kind: 'task',
-              title: 'Aufgabe',
+              title: 'Task',
               text: message.text,
               state: run.status === 'queued' ? 'queued' : 'complete',
               ...(references.length ? { images: references } : {}),
@@ -1673,10 +1673,10 @@ export class AgentTaskStore {
       )
       .join('\n\n');
     return [
-      `Korrigiere die ausgewählten Befunde des unabhängigen Reviews für Revision ${review.resultRevision}:`,
+      `Fix the selected findings from the independent review of revision ${review.resultRevision}:`,
       findings,
       input.instructions?.trim() ?? '',
-      'Bearbeite nur diese Befunde, führe die konfigurierten Checks aus und schließe mit einem neuen prüfbaren Ergebnis ab.',
+      'Address only these findings, run the configured checks, and finish with a new result that can be reviewed.',
     ]
       .filter(Boolean)
       .join('\n\n');
@@ -2271,7 +2271,7 @@ export class AgentTaskStore {
   private storageBudgetExceeded(used: number, requested: number): never {
     throw new TaskStoreError(
       'storage_budget',
-      `Speicherbudget des Laufs erreicht: ${Math.ceil(used / 1024 / 1024)} MiB belegt, ${Math.ceil(requested / 1024)} KiB zusätzlich, ${this.runStorageBudgetBytes / 1024 / 1024} MiB Budget für Bilder und Transkript. Der Lauf wird angehalten; vorhandene Daten bleiben erhalten.`
+      `Run storage budget reached: ${Math.ceil(used / 1024 / 1024)} MiB used, ${Math.ceil(requested / 1024)} KiB requested, and ${this.runStorageBudgetBytes / 1024 / 1024} MiB budgeted for images and the transcript. The run is paused and existing data is retained.`
     );
   }
 
@@ -3150,7 +3150,7 @@ export class AgentTaskStore {
                     id: userMessage.id,
                     at: userMessage.createdAt,
                     kind: 'task',
-                    title: 'Aufgabe',
+                    title: 'Task',
                     text: userMessage.text,
                     state: latestRun.status === 'queued' ? 'queued' : 'complete',
                     ...(references.length > 0 ? { images: references } : {}),

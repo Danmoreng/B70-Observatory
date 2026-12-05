@@ -221,7 +221,10 @@ describe('VllmTelemetryPayloadSchema (M4A)', () => {
     mtp: { draftTokens: 900, acceptedTokens: 720, acceptanceRate: 0.8 },
     requestsFinished: { total: 15, byReason: { stop: 15, error: 0 } },
     latency: { e2eAvgMs: 7358.2, ttftAvgMs: 5290.7, interTokenAvgMs: 47.1 },
-    gpu: { available: false, reason: 'sysfs liefert nur Temperaturen; fehlen: Auslastung, VRAM' },
+    gpu: {
+      available: false,
+      reason: 'sysfs reports only temperatures. Utilization and VRAM are missing.',
+    },
   };
 
   it('accepts a fully populated payload', () => {
@@ -233,7 +236,7 @@ describe('VllmTelemetryPayloadSchema (M4A)', () => {
       parseVllmTelemetryPayload({
         service: SERVICE_NAME,
         sourceStatus: 'error',
-        sourceMessage: `Metrikquelle nicht erreichbar: timeout nach 3000 ms`,
+        sourceMessage: `Metrics source unreachable: timed out after 3000 ms`,
         timestamp: '2025-01-01T10:00:30.000Z',
         gpu: { available: true },
       })
@@ -395,10 +398,10 @@ describe('SystemSnapshotSchema (M4B)', () => {
     });
     expect(first.cpu?.utilizationPercent).toBeUndefined();
     expect(
-      parseSystemSnapshot({ ...base, sourceStatus: 'stale', sourceMessage: 'zeitüberschreitung' })
+      parseSystemSnapshot({ ...base, sourceStatus: 'stale', sourceMessage: 'timed out' })
     ).toMatchObject({ sourceStatus: 'stale' });
     expect(
-      parseSystemSnapshot({ ...base, sourceStatus: 'error', sourceMessage: 'nicht lesbar' })
+      parseSystemSnapshot({ ...base, sourceStatus: 'error', sourceMessage: 'unreadable' })
     ).toMatchObject({ sourceStatus: 'error' });
   });
 

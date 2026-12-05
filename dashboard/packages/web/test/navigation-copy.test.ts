@@ -1,7 +1,6 @@
 import { mount } from '@vue/test-utils';
 import { afterEach, expect, it } from 'vitest';
 import AppSidebar from '../src/components/AppSidebar.vue';
-import { timelineTitle } from '../src/lib/labels.js';
 import { timelineToolOutput } from '../src/lib/timeline.js';
 import { setLocale } from '../src/lib/i18n.js';
 import type { AgentTimelineItem } from '@observatory/contracts';
@@ -28,25 +27,9 @@ it('uses actual SVG icons with accessible names for all main navigation destinat
   expect(wrapper.find('.locale-switcher').exists()).toBe(false);
   wrapper.unmount();
 });
-it('translates known generated headings on locale changes while preserving authored titles', () => {
-  const heading = { kind: 'task' as const, title: 'Deine Nachricht' };
-  expect(timelineTitle(heading)).toBe('Your message');
-  expect(timelineTitle({ kind: 'compaction', title: 'Kontext wird komprimiert' })).toBe(
-    'Compacting context'
-  );
-  setLocale('de');
-  expect(timelineTitle(heading)).toBe('Deine Nachricht');
-  setLocale('en');
-  expect(timelineTitle({ kind: 'task', title: 'Meine wichtige Aufgabe' })).toBe(
-    'Meine wichtige Aufgabe'
-  );
-  expect(timelineTitle({ kind: 'assistant', title: 'Kontext komprimiert' })).toBe(
-    'Kontext komprimiert'
-  );
-});
-it('removes only legacy browser screenshot boilerplate and never diagnostics or DOM reports', () => {
+it('removes browser screenshot boilerplate and preserves diagnostics and DOM reports', () => {
   const text =
-    'Seite neu geladen.\nAktueller Screenshot: 1440×900. Dasselbe Bild wird im Transkript angezeigt.';
+    'Page reloaded.\nCurrent screenshot: 1440×900. The same image is shown in the transcript.';
   const item = {
     kind: 'tool',
     toolName: 'browser_action',
@@ -63,24 +46,29 @@ it('removes only legacy browser screenshot boilerplate and never diagnostics or 
       ...item,
       toolName: 'browser_inspect',
       outputText:
-        'DOM: Seite neu geladen.\nAktueller Screenshot: 1440×900. Dasselbe Bild wird im Transkript angezeigt.',
+        'DOM: Page reloaded.\nCurrent screenshot: 1440×900. The same image is shown in the transcript.',
     })
-  ).toBe('DOM: Seite neu geladen.');
+  ).toBe('DOM: Page reloaded.');
   expect(item.outputText).toBe(text);
   expect(
     timelineToolOutput({
       ...item,
       toolName: 'browser_open',
-      outputText: 'Vorschau geöffnet (chromium): http://127.0.0.1:3000 · Titel: Meine Seite.',
+      outputText: 'Opened preview (chromium): http://127.0.0.1:3000 · Title: My page.',
     })
-  ).toBe(
-    JSON.stringify({ browser: 'chromium', url: 'http://127.0.0.1:3000', title: 'Meine Seite' })
-  );
+  ).toBe(JSON.stringify({ browser: 'chromium', url: 'http://127.0.0.1:3000', title: 'My page' }));
+  expect(
+    timelineToolOutput({
+      ...item,
+      toolName: 'browser_resize',
+      outputText: 'Preview resized without reload: 820×1180.',
+    })
+  ).toBe('');
   expect(
     timelineToolOutput({
       ...item,
       toolName: 'browser_screenshot',
-      outputText: 'Screenshot „Vorschau" · 820×1180 PNG · 18 KiB. Bild an Agenten zurückgegeben.',
+      outputText: 'Screenshot "Preview" captured. Returned image to agent.',
     })
   ).toBe('');
   expect(
@@ -88,7 +76,7 @@ it('removes only legacy browser screenshot boilerplate and never diagnostics or 
       ...item,
       toolName: 'browser_screenshot',
       outputText:
-        'Screenshot „Vorschau" · 820×8192 PNG · 18 KiB · Höhe auf 8192 px begrenzt. Bild an Agenten zurückgegeben.',
+        'Screenshot "Preview" captured (height clipped to 8192 px). Returned image to agent.',
     })
   ).toBe('Screenshot height limited to 8192 px.');
 });

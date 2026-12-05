@@ -153,7 +153,7 @@ export class NewProjectFactory {
               ) + '\n',
             'server.mjs': SERVER,
             'index.html':
-              '<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Neue App</title><body><main><h1>Dein App-Projekt ist bereit.</h1><p>Die lokale KI setzt hier deinen Auftrag um.</p></main></body></html>\n',
+              '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>New App</title><body><main><h1>Your app project is ready.</h1><p>The local AI will implement your request here.</p></main></body></html>\n',
             'AGENTS.md': APP_INSTRUCTIONS,
             'README.md':
               '# Local app\n\nStart: `npm start`. Checks: `npm run check` and `npm test`.\n\nHosting and persistent data: see AGENTS.md.\n',

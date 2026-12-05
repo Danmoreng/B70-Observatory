@@ -129,7 +129,7 @@ const active = AgentRunSnapshotSchema.parse({
   sequence: 4,
   runId: '22222222-2222-4222-8222-222222222222',
   name: 'Gezielter UI-Test',
-  task: 'Prüfe ausschließlich die Timeline.',
+  task: 'Review only the timeline.',
   model: 'Qwen3.8-27B',
   thinkingLevel: 'high',
   startedAt: '2026-09-13T10:00:00.000Z',
@@ -140,7 +140,7 @@ const active = AgentRunSnapshotSchema.parse({
       at: '2026-09-13T10:00:01.000Z',
       kind: 'thinking',
       title: 'Denken',
-      text: 'Nur die benannten Dateien untersuchen.',
+      text: 'Inspect only the named files.',
       state: 'complete',
     },
     {
@@ -644,8 +644,8 @@ describe('Agent Cockpit UI fixtures', () => {
     );
     await wrapper.get('dialog').trigger('cancel');
     expect(wrapper.find('dialog').exists()).toBe(false);
-    expect(wrapper.text()).not.toContain('Was sichtbar ist');
-    expect(wrapper.text()).not.toContain('Live in die Arbeit schauen');
+    expect(wrapper.text()).not.toContain('What you can see');
+    expect(wrapper.text()).not.toContain('Watch the agent work live');
     wrapper.unmount();
   });
 
@@ -681,7 +681,7 @@ describe('Agent Cockpit UI fixtures', () => {
       'bash · gezielter Test',
     ]);
     expect(wrapper.find('.agent-timeline details, .agent-timeline summary').exists()).toBe(false);
-    expect(items[0]?.get('.timeline-reasoning-text').text()).toContain('benannten Dateien');
+    expect(items[0]?.get('.timeline-reasoning-text').text()).toContain('named files');
     const toolCards = items[1]?.findAll('.tool-payload-card') ?? [];
     expect(toolCards.map((card) => card.get('.timeline-block-label').text())).toEqual([
       'Tool arguments',
@@ -922,8 +922,8 @@ describe('Agent Cockpit UI fixtures', () => {
     const previous = AgentRunSnapshotSchema.parse({
       ...active,
       runId: previousRunId,
-      name: 'Vorherige Aufgabe',
-      task: 'Prüfe den alten Trace.',
+      name: 'Previous task',
+      task: 'Review the old trace.',
       status: 'settled',
       finishedAt: '2026-09-13T09:10:00.000Z',
       timeline: [
@@ -973,7 +973,7 @@ describe('Agent Cockpit UI fixtures', () => {
         },
         {
           id: previousTaskId,
-          title: 'Vorherige Aufgabe',
+          title: 'Previous task',
           status: 'open',
           version: 3,
           createdAt: '2026-09-13T09:00:00.000Z',
@@ -1009,7 +1009,7 @@ describe('Agent Cockpit UI fixtures', () => {
     expect(wrapper.find('.cockpit-runbar').exists()).toBe(false);
     await wrapper.findAll('.task-table-row')[1]!.trigger('click');
     await flushPromises();
-    expect(wrapper.get('.workbench-task-title').text()).toBe('Vorherige Aufgabe');
+    expect(wrapper.get('.workbench-task-title').text()).toBe('Previous task');
     expect(wrapper.get('.timeline-item strong').text()).toBe('Thinking');
     expect(wrapper.get('.timeline-reasoning-text').text()).toContain('Gespeichertes Reasoning');
     expect(wrapper.find('.agent-timeline details').exists()).toBe(false);
@@ -1027,12 +1027,12 @@ describe('Agent Cockpit UI fixtures', () => {
     expect(wrapper.get('.cockpit-heading .text-button').text()).toBe('Reconnect');
 
     mockState.subscriber?.onOpen();
-    mockState.subscriber?.onError({ code: 'invalid_payload', message: 'Ungültiges Event' });
+    mockState.subscriber?.onError({ code: 'invalid_payload', message: 'Invalid event' });
     await nextTick();
     expect(wrapper.get('.cockpit-heading .live-chip').text()).toContain('Agent live');
     const { notifications } = await import('../src/composables/useNotifications.js');
     expect(notifications.value.find((item) => item.id === 'agent-cockpit')?.text).toBe(
-      'Ungültiges Event'
+      'Invalid event'
     );
     expect(wrapper.find('.cockpit-error').exists()).toBe(false);
     wrapper.unmount();
@@ -1067,7 +1067,7 @@ describe('Agent Cockpit UI fixtures', () => {
       const run = makeRun(i);
       items.push({
         id: uuid(i),
-        title: `Aufgabe ${i + 1}`,
+        title: `Task ${i + 1}`,
         status: 'open',
         version: 1,
         createdAt: run.createdAt,
@@ -1077,7 +1077,7 @@ describe('Agent Cockpit UI fixtures', () => {
       const snapshot = AgentRunSnapshotSchema.parse({
         ...idle,
         runId: run.id,
-        name: `Aufgabe ${i + 1}`,
+        name: `Task ${i + 1}`,
         status: 'settled',
         startedAt: run.startedAt,
         finishedAt: run.finishedAt,

@@ -1,6 +1,39 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { setLocale } from '../src/lib/i18n.js';
-import { runStatusLabel, taskStatusView } from '../src/lib/labels.js';
+import { runStatusLabel, taskStatusView, timelineTitle } from '../src/lib/labels.js';
+import { translations } from '../src/lib/translations.js';
+
+describe('timelineTitle', () => {
+  afterEach(() => setLocale('en'));
+
+  it.each([
+    ['task', 'Task', 'agent.task'],
+    ['task', 'Your message', 'agent.yourMessage'],
+    ['notice', 'Your comment · delivered', 'agent.commentDelivered'],
+    ['retry', 'Retry', 'agent.retryTitle'],
+    ['compaction', 'Compacting context', 'agent.compactingTitle'],
+    ['compaction', 'Context compacted', 'agent.compactedTitle'],
+    ['compaction', 'Context compaction failed', 'agent.compactionFailedTitle'],
+    ['notice', 'Memory · initial context used', 'agent.memoryContextTitle'],
+    ['notice', 'Image not saved', 'agent.imageNotSavedTitle'],
+  ] as const)(
+    'localizes the %s heading "%s" and its stored German equivalent',
+    (kind, title, key) => {
+      expect(timelineTitle({ kind, title })).toBe(translations.en[key]);
+      expect(timelineTitle({ kind, title: translations.de[key] })).toBe(translations.en[key]);
+      setLocale('de');
+      expect(timelineTitle({ kind, title })).toBe(translations.de[key]);
+    }
+  );
+
+  it('preserves authored titles across locales', () => {
+    setLocale('de');
+    expect(timelineTitle({ kind: 'task', title: 'My important task' })).toBe('My important task');
+    expect(timelineTitle({ kind: 'assistant', title: 'Context compacted' })).toBe(
+      'Context compacted'
+    );
+  });
+});
 
 describe('runStatusLabel', () => {
   it.each([
@@ -63,7 +96,7 @@ describe('taskStatusView', () => {
         hasResult: false,
         hasOpenQuestion: false,
       }).label
-    ).toBe('Wartet');
+    ).toBe(translations.de['label.waiting']);
   });
 
   it('flags an open question over any other terminal state', () => {
@@ -136,8 +169,8 @@ describe('taskStatusView', () => {
         hasOpenQuestion: false,
       })
     ).toEqual({
-      label: 'In Arbeit',
-      action: 'Leite unten den Lauf oder reihe den nächsten Schritt ein.',
+      label: translations.de['agent.state.working'],
+      action: translations.de['agent.nextAction.steer'],
     });
     expect(
       taskStatusView({
@@ -146,7 +179,7 @@ describe('taskStatusView', () => {
         hasResult: true,
         hasOpenQuestion: true,
       }).label
-    ).toBe('Braucht deine Antwort');
+    ).toBe(translations.de['agent.state.needsAnswer']);
     expect(
       taskStatusView({
         taskStatus: 'open',
@@ -154,6 +187,6 @@ describe('taskStatusView', () => {
         hasResult: true,
         hasOpenQuestion: false,
       }).label
-    ).toBe('Zur Prüfung');
+    ).toBe(translations.de['agent.state.forReview']);
   });
 });

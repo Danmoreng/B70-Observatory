@@ -101,10 +101,10 @@ export async function findIntelXeCards(io: GpuProbeIo, signal?: AbortSignal): Pr
 
 function missingAttributes(attributes: Record<GpuAttributePath, boolean>): string[] {
   const labels: Record<GpuAttributePath, string> = {
-    utilization: 'Auslastung (gpu_busy_percent)',
-    power: 'Leistungsaufnahme (power1_input)',
-    temperature: 'Temperatur (temp*_input)',
-    vram: 'VRAM-Nutzung (mem_info_vram_used)',
+    utilization: 'Utilization (gpu_busy_percent)',
+    power: 'Power draw (power1_input)',
+    temperature: 'Temperature (temp*_input)',
+    vram: 'VRAM usage (mem_info_vram_used)',
   };
   return (Object.keys(attributes) as GpuAttributePath[])
     .filter((key) => !attributes[key])
@@ -125,7 +125,7 @@ export async function probeIntelGpu(io: GpuProbeIo = defaultIo): Promise<GpuAvai
     const cards = await findIntelXeCards(io);
     if (cards.length === 0) {
       return unavailable(
-        'Kein Intel-GPU unter /sys/class/drm gefunden (kein Treiber „xe“) – GPU-Werte bleiben ausgeblendet'
+        'No Intel GPU using the xe driver found under /sys/class/drm. GPU values are hidden.'
       );
     }
     for (const card of cards) {
@@ -147,15 +147,13 @@ export async function probeIntelGpu(io: GpuProbeIo = defaultIo): Promise<GpuAvai
         return { available: true };
       }
       return unavailable(
-        `Intel-GPU ${card.cardName} (${name}) liefert über sysfs/hwmon keine vollständigen, einheitenklaren Werte – fehlen: ${missing.join(', ')}`
+        `Intel GPU ${card.cardName} (${name}) does not expose a complete set of values with known units via sysfs/hwmon. Missing: ${missing.join(', ')}`
       );
     }
     return unavailable(
-      'Intel-GPU (Treiber „xe“) gefunden, aber ohne hwmon-Schnittstelle – GPU-Werte bleiben ausgeblendet'
+      'Intel GPU using the xe driver found without a hwmon interface. GPU values are hidden.'
     );
   } catch (error) {
-    return unavailable(
-      `GPU-Probe fehlgeschlagen (${(error as Error).message}) – GPU-Werte bleiben ausgeblendet`
-    );
+    return unavailable(`GPU probe failed (${(error as Error).message}). GPU values are hidden.`);
   }
 }

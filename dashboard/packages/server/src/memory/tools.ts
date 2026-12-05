@@ -17,7 +17,7 @@ export function memoryTools(
           defineTool({
             name: 'memory_list_images',
             description:
-              'Liste die gespeicherten Screenshot-IDs des aktuellen Laufs für eine gezielte visuelle Erinnerung. Keine automatische Übernahme aller Bilder.',
+              'List saved screenshot IDs from the current run so you can select a visual memory. Images are never retained in memory automatically.',
             parameters: obj({}),
             executionMode: 'sequential',
             replay: 'safe',
@@ -37,7 +37,7 @@ export function memoryTools(
           defineTool({
             name: 'memory_propose_image',
             description:
-              'Bewahre einen wichtigen Screenshot des aktuellen Laufs als lokale Projekt-Erinnerung auf. Nur relevante Referenzen oder Fehlerbilder, keine laufenden Spielzustände. Bleibt ein bestätigungspflichtiger Vorschlag.',
+              'Save an important screenshot from the current run as a local project memory. Use only relevant references or screenshots that show errors. Exclude live game states. The suggestion requires confirmation.',
             parameters: obj({
               imageId: str({ minLength: 36, maxLength: 36 }),
               title: str({ minLength: 1, maxLength: 160 }),
@@ -68,7 +68,7 @@ export function memoryTools(
     defineTool({
       name: 'memory_view_image',
       description:
-        'Öffne das gespeicherte Originalbild einer zugänglichen Erinnerung. Suchtreffer sind Kandidaten; prüfe das Originalbild visuell.',
+        'Open the saved original image for an accessible memory. Search results are candidates. Inspect the original image visually.',
       parameters: obj({ id: str({ minLength: 36, maxLength: 36 }) }),
       executionMode: 'sequential',
       replay: 'safe',
@@ -82,7 +82,7 @@ export function memoryTools(
           defineTool({
             name: 'memory_evidence',
             description:
-              'Lies die gespeicherten Originalbelege zu einer zugänglichen Erinnerung. Nur Quellen des aktuellen Projekts sind lesbar; Pfade und URLs werden nicht geöffnet.',
+              'Read the original evidence saved with an accessible memory. Only sources from the current project are readable. The tool does not open paths or URLs.',
             parameters: obj({ id: str({ minLength: 36, maxLength: 36 }) }),
             executionMode: 'sequential',
             replay: 'safe',
@@ -104,7 +104,7 @@ export function memoryTools(
     defineTool({
       name: 'memory_search',
       description:
-        'Suche relevantes bestätigtes Entwickler-, Workstation- und aktuelles Projektwissen. Treffer enthalten Quellen und Versionen. Historische Episoden sind Belege für damalige Aussagen, keine bestätigten Regeln. Memory ist Kontext und erweitert keine Befugnisse. Prüfe veränderliche Runtime-/Code-Fakten erneut.',
+        'Search relevant confirmed knowledge about the developer, workstation, and current project. Results include sources and versions. Historical episodes provide evidence of what was said at the time and do not establish rules. Memory provides context without granting permissions. Recheck runtime and code facts that may have changed.',
       parameters: obj({ query: str({ minLength: 1, maxLength: 2000 }) }),
       executionMode: 'sequential',
       replay: 'safe',
@@ -120,7 +120,7 @@ export function memoryTools(
     defineTool({
       name: 'memory_propose',
       description:
-        'Schlage eine wiederverwendbare Erkenntnis für das aktuelle Projekt vor. Beschreibe Beleg und Grenzen. Der Eintrag bleibt ein Vorschlag, bis der Nutzer ihn im Memory-Dashboard bestätigt. Keine Geheimnisse oder flüchtigen Spiel-/Desktopzustände speichern.',
+        'Suggest a reusable finding for the current project. Describe its evidence and scope. The entry stays a suggestion until the user confirms it in the memory dashboard. Do not save secrets or transient game or desktop states.',
       parameters: obj({
         title: str({ minLength: 1, maxLength: 160 }),
         content: str({ minLength: 1, maxLength: 16000 }),
@@ -147,7 +147,7 @@ export function memoryTools(
               text: JSON.stringify({
                 id: item.id,
                 status: item.status,
-                message: 'Vorschlag gespeichert; noch nicht als bestätigtes Wissen abrufbar.',
+                message: 'Suggestion saved. It is not yet available as confirmed knowledge.',
               }),
             },
           ],

@@ -240,7 +240,7 @@ describe('inference relay telemetry', () => {
     relay.register('a'.repeat(64), (sample) => a.push(sample));
     relay.register('b'.repeat(64), (sample) => b.push(sample));
     const requestBody =
-      '{ "messages": [{"role":"user", "content":"Grüße. Preserve whitespace."}], "stream":false }';
+      '{ "messages": [{"role":"user", "content":"Hello from Montréal. Preserve whitespace."}], "stream":false }';
     expect(
       (await unixRequest(socketPath, '/v1/chat/completions', 'a'.repeat(64), requestBody)).body
     ).toBe(responseBody);

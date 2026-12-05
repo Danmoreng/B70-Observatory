@@ -47,7 +47,9 @@ vi.mock('../src/lib/api.js', () => ({
   fetchAgentRunResult: vi.fn(async () => undefined),
   fetchAgentRunTrace: vi.fn(async () => ({ runId: '', items: [], hasMore: false })),
   collectAgentRunTrace: vi.fn(async () => []),
-  acceptAgentRunResult: vi.fn((input: unknown) => mockState.acceptImpl?.(input) ?? Promise.resolve()),
+  acceptAgentRunResult: vi.fn(
+    (input: unknown) => mockState.acceptImpl?.(input) ?? Promise.resolve()
+  ),
   mergeAgentRunResult: vi.fn((input: unknown) => mockState.mergeImpl?.(input) ?? Promise.resolve()),
   deleteAgentTask: vi.fn(async () => true),
   startAgentRun: vi.fn(async () => mockState.snapshot),
@@ -77,7 +79,7 @@ const idle = AgentRunSnapshotSchema.parse({
 function taskSummary(id: string, runId: string, version: number) {
   return {
     id,
-    title: id === taskA ? 'Aufgabe A' : 'Aufgabe B',
+    title: id === taskA ? 'Task A' : 'Task B',
     status: 'open' as const,
     version,
     createdAt: '2026-09-13T09:00:00.000Z',
@@ -319,9 +321,7 @@ describe('accept/merge result while the user switches tasks', () => {
     expect(state.conflictedRunId.value).toBeUndefined();
 
     await state.selectTask(taskB);
-    const HealthFetchError = (
-      await import('../src/lib/api.js')
-    ).HealthFetchError;
+    const HealthFetchError = (await import('../src/lib/api.js')).HealthFetchError;
     rejectMerge(new HealthFetchError('merge conflict', 'http', 409, 'agent', 'merge_conflict'));
     await expect(pending).resolves.toBe(false);
     await flushPromises();

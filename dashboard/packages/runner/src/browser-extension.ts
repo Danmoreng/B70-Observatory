@@ -47,7 +47,7 @@ export default function browserExtension(
   enabled = process.env.B70_BROWSER_ROOT === BROWSER_ROOT,
   createSession: (engine: BrowserEngine) => BrowserSession = (engine) => {
     if (engine === 'firefox')
-      throw new BrowserInputError('Firefox benötigt die isolierte Desktop-Runtime.');
+      throw new BrowserInputError('Firefox requires the isolated desktop runtime.');
     return new BrowserSession();
   }
 ): void {
@@ -123,9 +123,9 @@ export default function browserExtension(
 
   pi.registerTool({
     name: 'browser_open',
-    label: 'Vorschau öffnen',
+    label: 'Open preview',
     description:
-      'Öffnet die eigene lokale Vorschau im sichtbaren Test-Desktop, wenn verfügbar. Chromium ist Standard; browser=firefox wählt den zweiten Browser. Weitere Browser-Tools bedienen die zuletzt ausgewählte Instanz. Öffnet eine eigene lokale Vorschau (nur http auf 127.0.0.1/localhost/[::1]) und liefert automatisch einen Screenshot an Modell und Transkript. Viewport standardmäßig 1440×900. Mit browser_resize kann die aktuelle Seite ohne Neuladen angepasst werden; sichtbare Größen sind durch den Test-Desktop begrenzt. Vorher muss im Workspace ein eigener Preview-Server laufen.',
+      'Opens your local preview on the visible test desktop when available. Chromium is the default; set browser=firefox to use Firefox. Other browser tools operate on the last selected instance. The preview supports HTTP only on 127.0.0.1, localhost, or [::1] and automatically returns a screenshot to the model and transcript. The default viewport is 1440×900. Use browser_resize to resize the page without reloading. The test desktop limits visible sizes. Start a preview server in the workspace first.',
     parameters: {
       '~kind': 'Object',
       type: 'object',
@@ -133,26 +133,26 @@ export default function browserExtension(
         browser: {
           type: 'string',
           enum: ['chromium', 'firefox'],
-          description: 'Browser auswählen; Standard Chromium.',
+          description: 'Browser to use (default: Chromium).',
         },
         url: {
           '~kind': 'String',
           type: 'string',
-          description: 'Eigene Loopback-Vorschau-URL, z. B. http://127.0.0.1:5173',
+          description: 'Local loopback preview URL, e.g. http://127.0.0.1:5173',
         },
         width: {
           '~kind': 'Number',
           type: 'integer',
           minimum: 320,
           maximum: 1920,
-          description: 'Viewport-Breite (Standard 1440).',
+          description: 'Viewport width (default: 1440).',
         },
         height: {
           '~kind': 'Number',
           type: 'integer',
           minimum: 320,
           maximum: 8192,
-          description: 'Viewport-Höhe (Standard 900).',
+          description: 'Viewport height (default: 900).',
         },
       },
       required: ['url'],
@@ -166,7 +166,7 @@ export default function browserExtension(
     ) {
       try {
         if (params.browser !== undefined && !['chromium', 'firefox'].includes(params.browser))
-          throw new BrowserInputError('Ungültiger Browser.');
+          throw new BrowserInputError('Invalid browser.');
         selected = params.browser ?? 'chromium';
         const info = await stopOnError(() =>
           session().navigate(
@@ -184,16 +184,16 @@ export default function browserExtension(
           signal
         );
       } catch (error) {
-        return toolError(error, 'Die Vorschau konnte nicht geöffnet werden.');
+        return toolError(error, 'Could not open the preview.');
       }
     },
   });
 
   pi.registerTool({
     name: 'browser_resize',
-    label: 'Vorschau-Größe ändern',
+    label: 'Resize preview',
     description:
-      'Ändert Breite und Höhe der zuletzt ausgewählten Browser-Instanz ohne Neuladen der Seite. Spielstand, Formulare und JavaScript bleiben erhalten. Für breite Web-/3D-Oberflächen nutze z. B. 1800×1000. Grenzen: im sichtbaren Desktop bis zu 1880×1040; bei einem kleineren bereits gestarteten Desktop entsprechend weniger. Liefert tatsächliche Screenshot-Größe und Bild.',
+      'Resizes the last selected browser instance without reloading the page. Game state, forms, and JavaScript state are preserved. For wide web or 3D interfaces, try 1800×1000. The visible desktop supports up to 1880×1040, or less if a smaller desktop is already running. Returns the screenshot and its actual dimensions.',
     parameters: {
       '~kind': 'Object',
       type: 'object',
@@ -210,16 +210,16 @@ export default function browserExtension(
         const size = await stopOnError(() => session().resize(params, signal));
         return await withPreviewImage('', { viewport: size }, signal);
       } catch (error) {
-        return toolError(error, 'Die Vorschau-Größe konnte nicht geändert werden.');
+        return toolError(error, 'Could not resize the preview.');
       }
     },
   });
 
   pi.registerTool({
     name: 'browser_inspect',
-    label: 'Vorschau prüfen',
+    label: 'Inspect preview',
     description:
-      'Zeigt Bedienelemente, Seitentext und Screenshot der aktuellen Vorschau. Übernimm ref eines Bedienelements direkt in browser_action. Die Referenzen gelten bis zur nächsten Inspektion oder Navigation.',
+      'Shows controls, page text, and a screenshot of the current preview. Pass a control ref directly to browser_action. References remain valid until the next inspection or navigation.',
     parameters: {
       '~kind': 'Object',
       type: 'object',
@@ -227,7 +227,7 @@ export default function browserExtension(
         selector: {
           '~kind': 'String',
           type: 'string',
-          description: 'Optionaler nativer CSS-Selektor für ein bestimmtes Element.',
+          description: 'Optional native CSS selector for a specific element.',
         },
       },
       additionalProperties: false,
@@ -238,16 +238,16 @@ export default function browserExtension(
         const report = await stopOnError(() => session().inspect(params.selector, signal));
         return await withPreviewImage(report, {}, signal);
       } catch (error) {
-        return toolError(error, 'Die Vorschau konnte nicht geprüft werden.');
+        return toolError(error, 'Could not inspect the preview.');
       }
     },
   });
 
   pi.registerTool({
     name: 'browser_action',
-    label: 'Vorschau bedienen',
+    label: 'Interact with preview',
     description:
-      'Führt eine Aktion aus und liefert einen Screenshot. Für click, type oder Scrollen zu einem Element verwende ref aus browser_inspect oder einen nativen CSS-Selektor. type kann auch das fokussierte Eingabefeld verwenden. press drückt eine einzelne Taste. scroll ohne Ziel verwendet delta in px. reload lädt die Seite neu.',
+      'Performs an action and returns a screenshot. For click, type, or scrolling to an element, use a ref from browser_inspect or a native CSS selector. The type action can also use the focused input field. The press action presses one key. Scrolling without a target uses delta in pixels. The reload action reloads the page.',
     parameters: {
       '~kind': 'Object',
       type: 'object',
@@ -260,32 +260,31 @@ export default function browserExtension(
         selector: {
           '~kind': 'String',
           type: 'string',
-          description: 'Nativer CSS-Selektor als Alternative zu ref, z. B. a[href="#/projects"].',
+          description: 'Native CSS selector as an alternative to ref, e.g. a[href="#/projects"].',
         },
         ref: {
           type: 'string',
           maxLength: 32,
-          description: 'Elementreferenz aus der letzten Ausgabe von browser_inspect.',
+          description: 'Element reference from the latest browser_inspect output.',
         },
         text: {
           '~kind': 'String',
           type: 'string',
-          description: 'Text für type (max. 4096 Zeichen).',
+          description: 'Text for type (maximum 4096 characters).',
         },
         key: {
           '~kind': 'String',
           type: 'string',
           minLength: 1,
           maxLength: 16,
-          description:
-            'Einzelne Taste für press, z. B. W, 0, KeyZ, Digit0, Space, Enter oder ArrowUp.',
+          description: 'Single key for press, e.g. W, 0, KeyZ, Digit0, Space, Enter, or ArrowUp.',
         },
         delta: {
           '~kind': 'Number',
           type: 'integer',
           minimum: -20000,
           maximum: 20000,
-          description: 'Scroll-Delta in px (Standard 800).',
+          description: 'Scroll delta in pixels (default: 800).',
         },
       },
       required: ['action'],
@@ -302,16 +301,16 @@ export default function browserExtension(
         await stopOnError(() => session().act({ kind: action, ...args }, signal));
         return await withPreviewImage('', { action }, signal);
       } catch (error) {
-        return toolError(error, 'Die Aktion konnte nicht ausgeführt werden.');
+        return toolError(error, 'Could not perform the action.');
       }
     },
   });
 
   pi.registerTool({
     name: 'browser_screenshot',
-    label: 'Screenshot aufnehmen',
+    label: 'Capture screenshot',
     description:
-      'Nimmt einen begrenzten PNG-Screenshot der aktuellen Vorschau auf (Standard: Viewport, optional fullPage bis 8192 px Höhe). Maximal 2 MiB und 1920×8192. Das Bild wird als Bildinhalt an das Modell zurückgegeben und kann im Dashboard am Tool-Ereignis angesehen werden.',
+      'Captures a bounded PNG screenshot of the current preview. Captures the viewport by default; set fullPage for a capture up to 8192 px high. The limits are 2 MiB and 1920×8192. The image is returned to the model as image content and can be viewed in the tool event on the dashboard.',
     parameters: {
       '~kind': 'Object',
       type: 'object',
@@ -319,12 +318,12 @@ export default function browserExtension(
         label: {
           '~kind': 'String',
           type: 'string',
-          description: 'Kurzbeschriftung des Bildes (max. 128 Zeichen).',
+          description: 'Short image caption (maximum 128 characters).',
         },
         fullPage: {
           '~kind': 'Boolean',
           type: 'boolean',
-          description: 'Ganze Seite statt nur Viewport (begrenzt).',
+          description: 'Capture the full page within the size limits.',
         },
       },
       additionalProperties: false,
@@ -339,7 +338,7 @@ export default function browserExtension(
         const shot = await stopOnError(() =>
           session().screenshot(params.fullPage === true, signal)
         );
-        const label = (params.label ?? 'Vorschau').trim().slice(0, 128) || 'Vorschau';
+        const label = (params.label ?? 'Preview').trim().slice(0, 128) || 'Preview';
         // Optional best-effort copy under the private per-run profile; never
         // a source change and never required for the model round trip.
         const sequence = String(Date.now()).slice(-6);
@@ -349,7 +348,7 @@ export default function browserExtension(
             .normalize('NFKD')
             .replace(/[^a-z0-9]+/g, '-')
             .replace(/^-+|-+$/g, '')
-            .slice(0, 40) || 'bild'
+            .slice(0, 40) || 'image'
         }.png`;
         try {
           await mkdir('/profile/screenshots', { recursive: true, mode: 0o700 });
@@ -375,10 +374,7 @@ export default function browserExtension(
           },
         };
       } catch (error) {
-        return toolError(
-          error,
-          'Der Screenshot konnte nicht aufgenommen werden. Prüfe, ob eine Vorschau geöffnet ist.'
-        );
+        return toolError(error, 'Could not capture the screenshot. Check that a preview is open.');
       }
     },
   });

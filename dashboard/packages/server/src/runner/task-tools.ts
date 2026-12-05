@@ -14,7 +14,7 @@ export function taskCreationTools(binding: {
     defineTool({
       name: 'create_task',
       description:
-        'Lege eine neue unabhängige Coding-Aufgabe im aktuellen Projekt in die dauerhafte Warteschlange. Nur verwenden, wenn der Nutzer ausdrücklich das Anlegen/Starten neuer Tasks beauftragt hat. Maximal acht Tasks pro Ursprungsaufgabe. Die Tasks starten automatisch bei freiem Agentenplatz, übernehmen keine ungespeicherten Änderungen dieses Laufs und dürfen selbst keine weiteren Tasks erzeugen. Keine automatische Übernahme oder Veröffentlichung. Identischer Titel und Auftrag ergeben bei Wiederholung denselben Task.',
+        'Queue a new independent coding task in the current project. Use only when the user explicitly asks to create or start new tasks. A source task can queue up to eight tasks. They start automatically when an agent slot is available, inherit no unsaved changes from this run, and cannot create further tasks. Results are never accepted or published automatically. Repeating the same title and instructions returns the same task.',
       parameters: obj({
         name: str({ minLength: 1, maxLength: 160 }),
         task: str({ minLength: 1, maxLength: 65536 }),

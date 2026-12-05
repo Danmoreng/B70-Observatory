@@ -55,7 +55,7 @@ async function turn(text: string) {
     models,
     storagePath: join(root, 'conversation.sqlite'),
     instructions:
-      'Arbeite präzise an dieser Testaufgabe. Verwende die bereitgestellten Werkzeuge. Antworte kurz auf Deutsch.',
+      'Work precisely on this test task. Use the provided tools and reply briefly in English.',
     env: sandbox.env,
     browser: false,
     closeEnvironment: () => sandbox.close(),
@@ -87,10 +87,10 @@ async function turn(text: string) {
     await manager.close();
   }
 }
-await turn('Lies README.md und schreibe das dort angegebene Projektwort exakt in proof.txt.');
+await turn('Read README.md and write the project word it specifies exactly as given to proof.txt.');
 assert.match(await readFile(join(workspace, 'proof.txt'), 'utf8'), /Smaragd71/);
 const resumed = await turn(
-  'Welches Projektwort hatten wir zuvor verwendet? Antworte aus unserem bisherigen Gespräch, ohne Werkzeuge aufzurufen.'
+  'Which project word did we use earlier? Answer from our conversation without calling any tools.'
 );
 assert.match(
   resumed.timeline.filter((item) => item.kind === 'assistant').at(-1)?.text ?? '',

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { tsImport } from 'tsx/esm/api';
 import { buildApp } from '../packages/server/dist/app.js';
 import { loadServerConfig } from '../packages/server/dist/config.js';
 import { AgentTaskStore } from '../packages/server/dist/runner/task-store.js';
@@ -12,6 +13,7 @@ import { AgentControlError } from '../packages/server/dist/agent/manager.js';
 import { memoryControl } from '../packages/server/dist/memory/controller.js';
 import { AgentRunSnapshotSchema, SERVICE_NAME } from '../packages/contracts/dist/index.js';
 import { openBrowser, until, pause } from './lib/browser-cdp.mjs';
+const { translations } = await tsImport('../packages/web/src/lib/translations.ts', import.meta.url);
 assert(process.argv[3], 'Pass an existing PNG screenshot as third argument.');
 const output = resolve(process.argv[2]),
   original = readFileSync(process.argv[3]);
@@ -147,14 +149,14 @@ try {
   await until(
     () =>
       browser.evaluate(
-        "document.querySelector('.memory-record')?.textContent.includes('Bild-Memory')"
+        `document.querySelector('.memory-record')?.textContent.includes(${JSON.stringify(translations.de['memory.visual'])})`
       ),
     'German visual memory UI missing'
   );
   assert(await browser.evaluate('document.documentElement.scrollWidth<=innerWidth+1'));
   await browser.capture(join(output, '02-visual-memory-tablet.png'));
   await browser.evaluate(
-    "window.confirm=()=>true;[...document.querySelector('.memory-record').querySelectorAll('button')].find(b=>b.textContent.trim()==='Löschen').click()"
+    `window.confirm=()=>true;[...document.querySelector('.memory-record').querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(translations.de['memory.delete'])}).click()`
   );
   await until(() => memory.status().records === 0, 'Image memory deletion failed');
   assert.equal((await fetch(url + '/api/agent/memory/' + item.id + '/image')).status, 404);

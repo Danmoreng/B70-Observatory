@@ -2,6 +2,7 @@ import { mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it } from 'vitest';
 import AgentPendingMessages from '../src/components/agent/AgentPendingMessages.vue';
 import { setLocale } from '../src/lib/i18n.js';
+import { translations } from '../src/lib/translations.js';
 
 afterEach(() => setLocale('en'));
 
@@ -47,8 +48,12 @@ describe('messages awaiting actual delivery', () => {
     const wrapper = mount(AgentPendingMessages, {
       props: { pendingSteering: 1, deliveries: [] },
     });
-    expect(wrapper.get('section').attributes('aria-label')).toBe('Gesendete Nachrichten');
-    expect(wrapper.get('.queue-note').text()).toBe('1 Kommentar(e) warten auf Zustellung.');
+    expect(wrapper.get('section').attributes('aria-label')).toBe(
+      translations.de['agent.sentMessages']
+    );
+    expect(wrapper.get('.queue-note').text()).toBe(
+      translations.de['agent.steerPending'].replace('{count}', '1')
+    );
     wrapper.unmount();
   });
 });

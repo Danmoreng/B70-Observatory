@@ -4,6 +4,7 @@ import type { AgentTaskTelemetry } from '@observatory/contracts';
 import AgentTaskMetrics from '../src/components/agent/AgentTaskMetrics.vue';
 import { fetchAgentTaskTelemetry } from '../src/lib/api.js';
 import { setLocale } from '../src/lib/i18n.js';
+import { translations } from '../src/lib/translations.js';
 vi.mock('../src/lib/api.js', () => ({ fetchAgentTaskTelemetry: vi.fn() }));
 afterEach(() => {
   setLocale('en');
@@ -49,7 +50,7 @@ it('never falls back to the repeated prompt sum when historical input accounting
   const w = mount(AgentTaskMetrics, { props: { taskId, runId, runtime: '4:29', active: false } });
   await flushPromises();
   expect(w.text()).not.toContain('708');
-  expect(w.attributes('title')).toContain('nicht verfügbar');
+  expect(w.attributes('title')).toContain(translations.de['metrics.inputUnavailable']);
   w.unmount();
 });
 

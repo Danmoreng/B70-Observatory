@@ -77,7 +77,7 @@ describe('browser extension session recovery', () => {
       });
     const action = vi
       .spyOn(BrowserSession.prototype, 'act')
-      .mockRejectedValue(new BrowserInputError('Element nicht gefunden'));
+      .mockRejectedValue(new BrowserInputError('Element not found'));
     const tools = new Map<string, Tool>();
     browserExtension({
       registerTool: (tool) => tools.set(String(tool.name), tool as unknown as Tool),
@@ -90,7 +90,7 @@ describe('browser extension session recovery', () => {
     });
     await call('browser_action', { action: 'click', selector: '#missing' });
     navigate.mockRejectedValueOnce(
-      new BrowserNavigationError('Kein Server erreichbar', 'connection_refused')
+      new BrowserNavigationError('No server reachable', 'connection_refused')
     );
     expect(await call('browser_open', { url: 'http://127.0.0.1:3001/' })).toMatchObject({
       isError: true,
@@ -117,7 +117,7 @@ describe('browser extension session recovery', () => {
       title: 'Preview',
     });
     vi.spyOn(BrowserSession.prototype, 'inspect').mockResolvedValue('English active');
-    const act = vi.spyOn(BrowserSession.prototype, 'act').mockResolvedValue('Klick ausgeführt.');
+    const act = vi.spyOn(BrowserSession.prototype, 'act').mockResolvedValue('Clicked at 12,20.');
     const png = Buffer.from('screenshot fixture');
     const screenshot = vi.spyOn(BrowserSession.prototype, 'screenshot').mockResolvedValue({
       png,
@@ -145,9 +145,7 @@ describe('browser extension session recovery', () => {
           { type: 'image', mimeType: 'image/png', data: png.toString('base64') },
         ],
       });
-      expect(JSON.stringify(result)).not.toMatch(
-        /Aktueller Screenshot|Dasselbe Bild|Klick ausgeführt/
-      );
+      expect(JSON.stringify(result)).not.toMatch(/Current screenshot|The same image|Clicked at/);
     }
     expect(screenshot).toHaveBeenCalledTimes(3);
     screenshot.mockRejectedValueOnce(new Error('capture too large'));

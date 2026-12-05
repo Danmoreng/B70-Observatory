@@ -16,7 +16,7 @@ describe('live changes boundary', () => {
     expect(
       AgentLiveChangesSchema.safeParse({ ...sample, resultRevision: 'a'.repeat(40) }).success
     ).toBe(false);
-    expect(AgentLiveChangesSchema.safeParse({ ...sample, diff: 'ä'.repeat(140_000) }).success).toBe(
+    expect(AgentLiveChangesSchema.safeParse({ ...sample, diff: 'é'.repeat(140_000) }).success).toBe(
       false
     );
     expect(

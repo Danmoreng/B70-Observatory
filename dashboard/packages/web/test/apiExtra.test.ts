@@ -53,7 +53,7 @@ describe('fetchHealth (additional paths)', () => {
   });
 
   it('classifies errors via the typed HealthFetchError codes', async () => {
-    const network = new HealthFetchError('netzwerk', 'network');
+    const network = new HealthFetchError('network error', 'network');
     const http = new HealthFetchError('http 503', 'http', 503);
     const invalid = new HealthFetchError('invalid', 'invalid_payload');
 

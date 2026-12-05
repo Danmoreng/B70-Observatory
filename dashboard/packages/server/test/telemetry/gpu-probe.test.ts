@@ -33,7 +33,7 @@ describe('probeIntelGpu (read-only sysfs probe)', () => {
     );
     const result = await probeIntelGpu(io);
     expect(result.available).toBe(false);
-    expect((result as { reason: string }).reason).toContain('Kein Intel-GPU');
+    expect((result as { reason: string }).reason).toContain('No Intel GPU');
   });
 
   it('reports unavailable with the concrete missing attributes for an incomplete xe interface', async () => {
@@ -108,7 +108,7 @@ describe('probeIntelGpu (read-only sysfs probe)', () => {
     };
     const result = await probeIntelGpu(io);
     expect(result.available).toBe(false);
-    expect((result as { reason: string }).reason).toContain('GPU-Probe fehlgeschlagen');
+    expect((result as { reason: string }).reason).toContain('GPU probe failed');
   });
 
   it('keeps the reason within the contract bound (256 chars)', async () => {

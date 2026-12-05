@@ -1,23 +1,34 @@
 import { t } from './i18n.js';
 import type { AgentTimelineItem } from '@observatory/contracts';
+import { translations } from './translations.js';
+
+const generatedTimelineTitles = [
+  'agent.commentDelivered',
+  'agent.retryTitle',
+  'agent.compactingTitle',
+  'agent.compactedTitle',
+  'agent.compactionFailedTitle',
+  'agent.memoryContextTitle',
+  'agent.imageNotSavedTitle',
+] as const;
+
+const generatedTimelineTitleKeys = new Map(
+  generatedTimelineTitles.flatMap((key) => [
+    [translations.en[key], key] as const,
+    [translations.de[key], key] as const,
+  ])
+);
+generatedTimelineTitleKeys.set('Memory · initial context used', 'agent.memoryContextTitle');
 
 /** Localize known application-generated headings, never user or agent prose. */
 export function timelineTitle(item: Pick<AgentTimelineItem, 'kind' | 'title'>): string {
   if (item.kind === 'thinking') return t('agent.thinking');
   if (item.kind === 'task') {
-    if (['Task', 'Aufgabe'].includes(item.title)) return t('agent.task');
-    if (['Deine Nachricht', 'Your message'].includes(item.title)) return t('agent.yourMessage');
+    for (const key of ['agent.task', 'agent.yourMessage'] as const) {
+      if (item.title === translations.en[key] || item.title === translations.de[key]) return t(key);
+    }
   }
-  const generated = {
-    'Dein Kommentar · zugestellt': 'agent.commentDelivered',
-    Wiederholungsversuch: 'agent.retryTitle',
-    'Kontext wird komprimiert': 'agent.compactingTitle',
-    'Kontext komprimiert': 'agent.compactedTitle',
-    'Kontextkomprimierung fehlgeschlagen': 'agent.compactionFailedTitle',
-    'Memory · verwendeter Startkontext': 'agent.memoryContextTitle',
-    'Bild nicht gespeichert': 'agent.imageNotSavedTitle',
-  } as const;
-  const key = generated[item.title as keyof typeof generated];
+  const key = generatedTimelineTitleKeys.get(item.title);
   return key && !['assistant', 'task', 'tool'].includes(item.kind) ? t(key) : item.title;
 }
 

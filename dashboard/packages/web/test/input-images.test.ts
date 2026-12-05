@@ -46,10 +46,10 @@ describe('unrestricted source reference images', () => {
       const size = this.width > 700 ? AGENT_MODEL_IMAGE_TARGET_BYTES + 1 : 100;
       callback(new Blob([new Uint8Array(size)], { type: type ?? 'image/png' }));
     });
-    const file = new File(['source'], 'große-referenz.png', { type: 'image/png' });
+    const file = new File(['source'], 'large-référence.png', { type: 'image/png' });
     Object.defineProperty(file, 'size', { value: 2 * 1024 * 1024 * 1024 });
     const prepared = await prepareInputImage(file);
-    expect(prepared.label).toBe('große-referenz.png');
+    expect(prepared.label).toBe('large-référence.png');
     expect(prepared.data.length).toBeLessThan(AGENT_MODEL_IMAGE_TARGET_BYTES);
     expect(dimensions[0]).toBe(1920);
     expect(dimensions.at(-1)).toBeLessThanOrEqual(700);

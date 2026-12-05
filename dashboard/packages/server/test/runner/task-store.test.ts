@@ -1285,14 +1285,14 @@ describe('durable agent images', () => {
     const first = store.storeImage(runId, {
       mimeType: 'image/png',
       data: PNG_1X1,
-      label: 'Vorschau',
+      label: 'Preview',
     });
     expect(first).toMatchObject({
       runId,
       mimeType: 'image/png',
       width: 1,
       height: 1,
-      label: 'Vorschau',
+      label: 'Preview',
     });
     expect(first.byteLength).toBe(PNG_1X1.length);
 
@@ -1366,7 +1366,7 @@ describe('durable agent images', () => {
     expect(store.storeImage(runId, { mimeType: 'image/png', data: PNG_1X1 }).id).toBe(inserted.id);
     expect(() =>
       store.storeImage(runId, { mimeType: 'image/png', data: pngBuffer(2, 1) })
-    ).toThrowError(/Speicherbudget.*1 MiB Budget/);
+    ).toThrowError(/Run storage budget reached:.*1 MiB budgeted/);
     expect(store.database.prepare('SELECT COUNT(*) AS count FROM agent_images').get()).toEqual({
       count: 1,
     });
@@ -1384,7 +1384,7 @@ describe('durable agent images', () => {
         AgentStreamEventSchema.parse({ runId, sequence: 1, operation: 'append', item }),
         owner
       )
-    ).toThrowError(/Speicherbudget/);
+    ).toThrowError(/Run storage budget reached:/);
     store.recordTrace(
       runId,
       AgentStreamEventSchema.parse({

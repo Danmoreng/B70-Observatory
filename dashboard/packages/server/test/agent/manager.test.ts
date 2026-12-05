@@ -43,8 +43,8 @@ process.stdin.on('data', (chunk) => {
       send({ type: 'agent_start' });
       send({ type: 'turn_start' });
       send({ type: 'message_update', assistantMessageEvent: { type: 'thinking_start', contentIndex: 0 } });
-      send({ type: 'message_update', assistantMessageEvent: { type: 'thinking_delta', contentIndex: 0, delta: 'Prüfe\\u2028Datei' } });
-      send({ type: 'message_update', assistantMessageEvent: { type: 'thinking_end', contentIndex: 0, content: 'Prüfe\\u2028Datei' } });
+      send({ type: 'message_update', assistantMessageEvent: { type: 'thinking_delta', contentIndex: 0, delta: 'Inspect\\u2028file' } });
+      send({ type: 'message_update', assistantMessageEvent: { type: 'thinking_end', contentIndex: 0, content: 'Inspect\\u2028file' } });
       send({ type: 'message_update', assistantMessageEvent: { type: 'text_start', contentIndex: 1 } });
       send({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 1, delta: 'Ich arbeite.' } });
       send({ type: 'message_update', assistantMessageEvent: { type: 'text_end', contentIndex: 1, content: 'Ich arbeite.' } });
@@ -482,7 +482,7 @@ describe('PiAgentManager', () => {
 
     expect(snapshot.task).toBe('Fix the chart');
     expect(snapshot.timeline.find((item) => item.kind === 'thinking')?.text).toBe(
-      'Prüfe\u2028Datei'
+      'Inspect\u2028file'
     );
     expect(snapshot.timeline.find((item) => item.kind === 'assistant')?.text).toBe('Ich arbeite.');
     const tool = snapshot.timeline.find((item) => item.kind === 'tool');
@@ -540,7 +540,7 @@ describe('PiAgentManager', () => {
     const snapshot = manager.snapshot();
     const steering = snapshot.timeline.find((item) => item.kind === 'steering');
     expect(steering).toMatchObject({
-      title: 'Dein Kommentar · zugestellt',
+      title: 'Your comment · delivered',
       text: 'Do not change the public API.',
       state: 'complete',
     });
@@ -592,13 +592,13 @@ describe('PiAgentManager image results', () => {
           type: 'tool_execution_start',
           toolCallId: 'call-shot',
           toolName: 'browser_screenshot',
-          args: { label: 'Vorschau' },
+          args: { label: 'Preview' },
         },
         {
           type: 'tool_execution_end',
           toolCallId: 'call-shot',
           toolName: 'browser_screenshot',
-          args: { label: 'Vorschau' },
+          args: { label: 'Preview' },
           result: options.payload,
           isError: false,
         },
@@ -633,7 +633,7 @@ describe('PiAgentManager image results', () => {
       },
       payload: {
         content: [
-          { type: 'text', text: 'Screenshot „Vorschau“ · Bild an Agenten zurückgegeben.' },
+          { type: 'text', text: 'Screenshot "Preview" captured. Returned image to agent.' },
           { type: 'image', mimeType: 'image/png', data: PNG_1X1 },
         ],
       },
@@ -650,7 +650,7 @@ describe('PiAgentManager image results', () => {
         byteLength: stored[0]!.data.length,
         width: 1,
         height: 1,
-        label: 'Vorschau',
+        label: 'Preview',
       },
     ]);
     expect(stored).toHaveLength(1);
@@ -686,7 +686,7 @@ describe('PiAgentManager image results', () => {
   });
 
   it('stops on a run storage budget failure and retains the precise reason', async () => {
-    const reason = 'Speicherbudget des Laufs erreicht: 2048 MiB Budget.';
+    const reason = 'Run storage budget reached: 2048 MiB budgeted.';
     const { manager } = imageManager({
       onImage: () => {
         throw new TaskStoreError('storage_budget', reason);
@@ -698,9 +698,9 @@ describe('PiAgentManager image results', () => {
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(manager.snapshot().status).toBe('failed');
     expect(manager.snapshot().reason).toBe(reason);
-    expect(
-      manager.snapshot().timeline.find((item) => item.title === 'Bild nicht gespeichert')?.text
-    ).toBe(reason);
+    expect(manager.snapshot().timeline.find((item) => item.title === 'Image not saved')?.text).toBe(
+      reason
+    );
     await manager.close();
   });
 
@@ -720,9 +720,9 @@ describe('PiAgentManager image results', () => {
     await eventually(() => manager.snapshot().status === 'settled');
     const item = manager.snapshot().timeline.find((entry) => entry.toolCallId === 'call-shot');
     expect(item?.images).toBeUndefined();
-    expect(
-      manager.snapshot().timeline.some((entry) => entry.title === 'Bild nicht gespeichert')
-    ).toBe(true);
+    expect(manager.snapshot().timeline.some((entry) => entry.title === 'Image not saved')).toBe(
+      true
+    );
     void runId;
     await manager.close();
   });
@@ -761,7 +761,7 @@ describe('user reference image input', () => {
       label: `Referenz ${i + 1}`,
     }));
     try {
-      await manager.start({ task: 'Vergleiche diese Ansichten', images });
+      await manager.start({ task: 'Compare these views', images });
       const commands = readFileSync(join(config.workspace, 'commands.jsonl'), 'utf8')
         .trim()
         .split('\n')
@@ -807,7 +807,7 @@ describe('large repeated turn-end history', () => {
     async (stopReason) => {
       const message = {
         role: 'assistant',
-        content: [{ type: 'text', text: 'Finaler Bericht bleibt sichtbar.' }],
+        content: [{ type: 'text', text: 'The final report stays visible.' }],
         stopReason,
         ...(stopReason === 'error' ? { errorMessage: 'Real model failure' } : {}),
       };
@@ -835,7 +835,7 @@ describe('large repeated turn-end history', () => {
         expect(manager.snapshot().status).toBe(stopReason === 'stop' ? 'settled' : 'failed');
         expect(manager.snapshot().reason ?? '').not.toContain('framing');
         expect(
-          manager.snapshot().timeline.some((item) => item.text?.includes('Finaler Bericht'))
+          manager.snapshot().timeline.some((item) => item.text?.includes('The final report'))
         ).toBe(true);
       } finally {
         await manager.close();

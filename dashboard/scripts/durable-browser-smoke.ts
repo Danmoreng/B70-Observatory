@@ -24,9 +24,7 @@ await writeFile(
   `require('http').createServer((req,res)=>{res.setHeader('Content-Type','text/html');res.end('<html><title>Durable vision fixture</title><body style="background:white"><h1>Vision proof</h1><div style="width:300px;height:300px;background:magenta"></div></body></html>')}).listen(8123,'127.0.0.1');`
 );
 const config = loadRunnerConfig({
-  ...parseEnv(
-    readFileSync('data/runner.env', 'utf8')
-  ),
+  ...parseEnv(readFileSync('data/runner.env', 'utf8')),
   B70_RUNNER_ENGINE: 'pi-durable',
   B70_RUNNER_SUPPORT_ROOT: resolve('build/observatory-release/runtime'),
   B70_RUNNER_DESKTOP_ENABLED: visible ? '1' : '0',
@@ -57,7 +55,7 @@ const manager = new DurableAgentManager({
   models: await createLocalModels(config, (sample) => telemetry.push(sample)),
   storagePath: join(root, 'conversation.sqlite'),
   instructions:
-    'Nutze für diese Prüfung nur browser_open, nicht read oder bash. Schau den erhaltenen Screenshot an und antworte kurz auf Deutsch.',
+    'Use only browser_open for this check. Do not use read or bash. Inspect the returned screenshot and reply briefly in English.',
   env: sandbox.env,
   browser: true,
   desktop: visible,
@@ -89,8 +87,8 @@ try {
   assert.equal(server.exitCode, 0);
   await manager.start({
     task: visible
-      ? 'Öffne http://127.0.0.1:8123 zuerst mit browser_open ohne browser-Parameter (Standard Chromium) und danach mit browser_open browser=firefox. Welche Farbe hat das große Quadrat auf beiden Screenshots? Nutze beide Browser und die Bildansicht, keinen Quellcode. Arbeite allein ohne Subagenten.'
-      : 'Öffne http://127.0.0.1:8123 mit browser_open. Welche Farbe hat das große Quadrat auf dem Screenshot? Nutze die Bildansicht und keinen Quellcode.',
+      ? 'Open http://127.0.0.1:8123 first with browser_open and no browser parameter (default Chromium), then with browser_open and browser=firefox. What color is the large square in both screenshots? Use both browsers and inspect their screenshots without reading the source. Work alone, without subagents.'
+      : 'Open http://127.0.0.1:8123 with browser_open. What color is the large square in the screenshot? Inspect the screenshot without reading the source.',
   });
   const deadline = Date.now() + 120_000;
   while (!['settled', 'failed'].includes(manager.snapshot().status)) {

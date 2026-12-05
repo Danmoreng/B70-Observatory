@@ -12,7 +12,7 @@ export function readGpuHelperSnapshot(
     const req = request({ socketPath, path: '/snapshot', method: 'GET', signal }, (response) => {
       if (response.statusCode !== 200) {
         response.resume();
-        reject(new Error(`GPU-Helfer antwortet mit Status ${response.statusCode ?? 0}`));
+        reject(new Error(`GPU helper returned status ${response.statusCode ?? 0}`));
         return;
       }
       const chunks: Buffer[] = [];
@@ -20,7 +20,7 @@ export function readGpuHelperSnapshot(
       response.on('data', (chunk: Buffer) => {
         size += chunk.length;
         if (size > MAX_RESPONSE_BYTES) {
-          response.destroy(new Error('GPU-Helfer-Antwort ist zu groß'));
+          response.destroy(new Error('GPU helper response is too large'));
           return;
         }
         chunks.push(chunk);
@@ -29,7 +29,7 @@ export function readGpuHelperSnapshot(
         try {
           resolve(GpuSectionSchema.parse(JSON.parse(Buffer.concat(chunks).toString('utf8'))));
         } catch {
-          reject(new Error('GPU-Helfer-Antwort verletzt den Datenvertrag'));
+          reject(new Error('GPU helper response does not match the data contract'));
         }
       });
       response.on('error', reject);

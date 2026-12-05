@@ -14,7 +14,7 @@ const VALID_PAYLOAD = {
   uptimeSeconds: 30,
   checks: [
     { name: 'server', status: 'ok' },
-    { name: 'gpu', status: 'degraded', message: 'Treiber meldet hohe Temperatur' },
+    { name: 'gpu', status: 'degraded', message: 'Driver reports high temperature' },
   ],
 };
 
@@ -36,7 +36,7 @@ const TELEMETRY_OK = {
   mtp: { draftTokens: 100, acceptedTokens: 80, acceptanceRate: 0.8 },
   requestsFinished: { total: 12, byReason: { stop: 10, error: 2 } },
   latency: { e2eAvgMs: 3500, ttftAvgMs: 210 },
-  gpu: { available: false, reason: 'keine vollständige sysfs-Schnittstelle' },
+  gpu: { available: false, reason: 'incomplete sysfs interface' },
 };
 
 const SYSTEM_OK = {
@@ -222,7 +222,7 @@ describe('M5B dashboard and review regressions', () => {
       status: 'error',
       checks: [
         { name: 'server', status: 'ok' },
-        { name: 'vllm', status: 'error', message: 'Metrikquelle nicht erreichbar' },
+        { name: 'vllm', status: 'error', message: 'Metrics source unreachable' },
       ],
     };
     latestSource().emitHealth(failed);
@@ -238,12 +238,12 @@ describe('M5B dashboard and review regressions', () => {
       ...failed,
       checks: [
         ...failed.checks,
-        { name: 'database', status: 'error', message: 'Datenbank nicht erreichbar' },
+        { name: 'database', status: 'error', message: 'Database unreachable' },
       ],
     });
     await settle();
     expect(wrapper.find('.beacon-status').text()).toBe('Degraded operation');
-    expect(wrapper.find('.status-bar').text()).toContain('Datenbank nicht erreichbar');
+    expect(wrapper.find('.status-bar').text()).toContain('Database unreachable');
     wrapper.unmount();
   });
 
@@ -376,10 +376,10 @@ describe('M5B dashboard and review regressions', () => {
     });
     latestSource().emitSystem({
       ...SYSTEM_OK,
-      gpu: { available: false, reason: 'GPU-Helfer nicht erreichbar' },
+      gpu: { available: false, reason: 'GPU helper unreachable' },
     });
     await settle();
-    expect(wrapper.text()).toContain('GPU-Helfer nicht erreichbar');
+    expect(wrapper.text()).toContain('GPU helper unreachable');
     expect(wrapper.text()).toContain('MTP disabled or not reported');
     expect(
       wrapper.findAll('.primary-kpis .kpi-value').every((node) => node.text().includes('–'))
@@ -395,9 +395,9 @@ describe('M5B dashboard and review regressions', () => {
     await settle();
 
     expect(wrapper.find('.kpi-stamp').exists()).toBe(false);
-    expect(wrapper.text()).not.toContain('neu berechnet');
-    expect(wrapper.text()).not.toContain('Historie:');
-    expect(wrapper.text()).not.toContain('Messstand');
+    expect(wrapper.text()).not.toContain('recalculated');
+    expect(wrapper.text()).not.toContain('History:');
+    expect(wrapper.text()).not.toContain('Measurement timestamp');
     expect(wrapper.findAllComponents(TimeChart).every((chart) => !chart.props('subtitle'))).toBe(
       true
     );
