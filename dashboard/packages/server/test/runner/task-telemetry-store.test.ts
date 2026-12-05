@@ -83,6 +83,35 @@ describe('durable per-run inference telemetry', () => {
     expect(db.getTask(run.taskId).telemetry?.totals).toEqual(totals);
   });
 
+  it('counts only newly processed tokens in XE Serve prefill samples saved with a full prompt', () => {
+    const db = store();
+    const run = db.acceptRun({ task: 'Report cached and uncached input' }, options);
+    const usage = { inputTokens: 1_000, outputTokens: 10, cachedInputTokens: 900 };
+    db.recordInferenceTelemetry(
+      run.runId,
+      sample({ usage, prefill: { tokens: 1_000, durationMs: 100 } })
+    );
+    db.recordInferenceTelemetry(
+      run.runId,
+      sample({ usage, prefill: { tokens: 100, durationMs: 100 } })
+    );
+    db.recordInferenceTelemetry(
+      run.runId,
+      sample({
+        usage: { ...usage, cachedInputTokens: 1_000 },
+        prefill: { tokens: 1_000, durationMs: 100 },
+      })
+    );
+    const totals = db.getTaskTelemetry(run.taskId).totals;
+    expect(totals.usage).toEqual({
+      inputTokens: 3_000,
+      outputTokens: 30,
+      cachedInputTokens: 2_800,
+    });
+    expect(totals.prefill).toMatchObject({ tokens: 200, durationMs: 300, samples: 3 });
+    expect(totals.prefill?.tokensPerSecond).toBeCloseTo(200 / 0.3);
+  });
+
   it('keeps run selection and task totals separate from other tasks and review runs', () => {
     const db = store();
     const first = db.acceptRun({ task: 'Task A' }, options);

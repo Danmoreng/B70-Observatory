@@ -211,18 +211,21 @@ const en = {
   'metrics.prefill': 'Ø Prefill',
   'metrics.decode': 'Ø Decode',
   'metrics.runtime': 'Run time',
-  'metrics.tokens': 'Input / output tokens',
+  'metrics.tokens': 'New input / output tokens',
+  'metrics.processedTokens': 'Processed input / output tokens',
+  'metrics.processedInputMethod':
+    'Sum of model prompt tokens, including repeated history and cached tokens. The count of new input is currently unavailable.',
   'metrics.uniqueInputMethod':
-    'Initial context once, then new user and tool content. Agent replies remain output. Resent history and cache reuse do not add input tokens.',
+    'Initial context once, then new user and tool content after a model response. Resent history and agent replies are excluded.',
   'metrics.inputUnavailable':
-    'Input without repeated history is not available for this run. The sum of processed prompts is not shown as input.',
+    'The count of new input is currently unavailable. Processed input includes repeated history.',
   'metrics.pending': 'No completed model request yet.',
   'metrics.notRecorded': 'No completed performance measurements were recorded for this run.',
   'metrics.recovered':
     'Token counts recovered from saved responses. Phase timings were not recorded for this older run.',
   'metrics.noTiming': 'The backend has not provided phase timings.',
   'metrics.method':
-    'Sum of phase tokens divided by server phase time. vLLM prefill: uncached input tokens from scheduling to first token; decode: remaining output tokens from first to last token. Queue and tool time are excluded. These are server intervals, not GPU kernel timings.',
+    'Sum of phase tokens divided by server phase time. Prefill counts uncached input when the backend reports cache usage. These per-request server intervals exclude queue and tool time.',
   'metrics.coverage': 'Measured: Prefill {prefill}/{total} · Decode {decode}/{total}',
   'metrics.stale': 'Metrics could not be refreshed. Last values retained.',
   'metrics.allRuns': 'All task runs',
@@ -1054,11 +1057,14 @@ const de: Record<TranslationKey, string> = {
   'metrics.prefill': 'Ø Prefill',
   'metrics.decode': 'Ø Decode',
   'metrics.runtime': 'Laufzeit',
-  'metrics.tokens': 'Input / Output-Tokens',
+  'metrics.tokens': 'Neuer Input / Output-Tokens',
+  'metrics.processedTokens': 'Verarbeiteter Input / Output-Tokens',
+  'metrics.processedInputMethod':
+    'Summe der Prompt-Tokens aller Modellanfragen inklusive wiederholter Historie und Cache-Tokens. Die Zahl neuer Input-Tokens ist gerade nicht verfügbar.',
   'metrics.uniqueInputMethod':
-    'Startkontext einmal, danach neue Nutzer- und Werkzeug-Inhalte. Agentenantworten bleiben Output. Erneut gesendete Historie und Cache-Wiederholungen erhöhen den Input nicht.',
+    'Startkontext einmal, danach neue Nutzer- und Werkzeuginhalte nach einer Modellantwort. Erneut gesendete Historie und Agentenantworten zählen dabei nicht mit.',
   'metrics.inputUnavailable':
-    'Input ohne wiederholte Historie ist für diesen Lauf nicht verfügbar. Die Summe verarbeiteter Prompts wird nicht als Input angezeigt.',
+    'Die Zahl neuer Input-Tokens ist gerade nicht verfügbar. Der verarbeitete Input enthält wiederholte Historie.',
   'metrics.pending': 'Noch keine abgeschlossene Modellanfrage.',
   'metrics.notRecorded':
     'Für diesen Lauf wurden keine abgeschlossenen Performance-Messungen erfasst.',
@@ -1066,7 +1072,7 @@ const de: Record<TranslationKey, string> = {
     'Tokenzahlen aus gespeicherten Antworten rekonstruiert. Für diesen älteren Lauf wurden keine Phasenzeiten erfasst.',
   'metrics.noTiming': 'Das Backend hat noch keine Phasenzeiten geliefert.',
   'metrics.method':
-    'Summe der Phasentokens geteilt durch die Server-Phasenzeit. vLLM-Prefill: ungecachte Eingabetokens von Einplanung bis erstem Token; Decode: übrige Ausgabetokens vom ersten bis letzten Token. Queue- und Werkzeugzeit sind ausgeschlossen. Das sind Serverintervalle, keine GPU-Kernelzeiten.',
+    'Summe der Phasen-Tokens geteilt durch die vom Server gemessene Zeit. Beim Prefill zählen ungecachte Eingabetokens, sofern die Engine Cache-Zahlen liefert. Die Serverintervalle gelten pro Anfrage und schließen Warte- und Werkzeugzeit aus.',
   'metrics.coverage': 'Gemessen: Prefill {prefill}/{total} · Decode {decode}/{total}',
   'metrics.stale': 'Messwerte konnten nicht aktualisiert werden. Letzte Werte bleiben erhalten.',
   'metrics.allRuns': 'Alle Taskläufe',

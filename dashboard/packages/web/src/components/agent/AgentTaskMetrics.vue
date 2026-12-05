@@ -41,6 +41,16 @@ const runtimeClock = computed(() =>
       ? '–'
       : props.runtime
 );
+const input = computed(() => {
+  const unique = totals.value?.uniqueInputTokens;
+  const processed = totals.value?.usage?.inputTokens;
+  const showProcessed = unique == null && processed != null;
+  return {
+    count: unique ?? processed ?? undefined,
+    label: t(showProcessed ? 'metrics.processedTokens' : 'metrics.tokens'),
+    description: t(showProcessed ? 'metrics.processedInputMethod' : 'metrics.uniqueInputMethod'),
+  };
+});
 const notice = computed(() =>
   totals.value?.completedRequests && totals.value.uniqueInputTokens == null
     ? t('metrics.inputUnavailable')
@@ -96,10 +106,10 @@ const notice = computed(() =>
         <span>{{ t('metrics.decode') }}</span
         ><strong>{{ formatFixed(totals?.decode?.tokensPerSecond, 1) }} <small>tok/s</small></strong>
       </div>
-      <div :title="t('metrics.uniqueInputMethod')">
-        <span>{{ t('metrics.tokens') }}</span
+      <div :title="input.description">
+        <span>{{ input.label }}</span
         ><strong
-          >{{ formatInteger(totals?.uniqueInputTokens ?? undefined) }} /
+          >{{ formatInteger(input.count) }} /
           {{ formatInteger(totals?.usage?.outputTokens ?? undefined) }}</strong
         >
       </div>

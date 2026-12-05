@@ -44,12 +44,14 @@ it('shows input content once, preserves output, and switches task/run scopes', a
   expect(w.text()).toContain('1,000');
   w.unmount();
 });
-it('never falls back to the repeated prompt sum when historical input accounting is unavailable', async () => {
+it('labels processed input separately when new input is unavailable', async () => {
   vi.mocked(fetchAgentTaskTelemetry).mockResolvedValue(telemetry());
   setLocale('de');
   const w = mount(AgentTaskMetrics, { props: { taskId, runId, runtime: '4:29', active: false } });
   await flushPromises();
-  expect(w.text()).not.toContain('708');
+  expect(w.text()).toContain(translations.de['metrics.processedTokens']);
+  expect(w.text()).toContain('708.489');
+  expect(w.text()).not.toContain(translations.de['metrics.tokens']);
   expect(w.attributes('title')).toContain(translations.de['metrics.inputUnavailable']);
   w.unmount();
 });

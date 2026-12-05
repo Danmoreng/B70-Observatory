@@ -2920,6 +2920,8 @@ export class AgentTaskStore {
   }
 
   private inferenceTotals(runId: string | null, taskId: string | null): InferenceTelemetryTotals {
+    // XE Serve reports the whole prompt as prompt_n, even when prefill_ms only
+    // covers the uncached suffix. Normalize at read time for saved runs as well.
     const row = this.database
       .prepare(
         `SELECT
@@ -2928,7 +2930,11 @@ export class AgentTaskStore {
       COALESCE(SUM(CASE WHEN outcome='failed' THEN 1 ELSE 0 END),0) AS failed,
       SUM(input_tokens) AS input_tokens, SUM(output_tokens) AS output_tokens,
       SUM(cached_input_tokens) AS cached_input_tokens,
-      SUM(prefill_tokens) AS prefill_tokens, SUM(prefill_ms) AS prefill_ms,
+      SUM(CASE
+        WHEN prefill_tokens = input_tokens AND cached_input_tokens BETWEEN 1 AND input_tokens
+          THEN prefill_tokens - cached_input_tokens
+        ELSE prefill_tokens
+      END) AS prefill_tokens, SUM(prefill_ms) AS prefill_ms,
       COUNT(prefill_ms) AS prefill_samples,
       SUM(decode_tokens) AS decode_tokens, SUM(decode_ms) AS decode_ms,
       COUNT(decode_ms) AS decode_samples
