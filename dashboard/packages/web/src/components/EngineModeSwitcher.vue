@@ -43,7 +43,7 @@ async function apply() {
       @change="chooseModel"
     >
       <option v-for="model in engineMode.models" :key="model" :value="model">
-        {{ recipeLabel(model, true, engineMode.xeServeVision) }}
+        {{ recipeLabel(model, true, engineMode.xeServeVision, engineMode.xeServeDflash) }}
       </option>
     </select>
     <span v-if="busy" role="status">{{ t('mode.switching') }}</span>

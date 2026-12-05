@@ -1820,6 +1820,7 @@ export const EngineModeStateSchema = z.object({
   models: z.array(TextRecipeSchema).optional(),
   imageTools: z.boolean(),
   xeServeVision: z.boolean().optional(),
+  xeServeDflash: z.boolean().optional(),
   agentsAllowed: z.boolean(),
   available: z.boolean().default(true),
 });

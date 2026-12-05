@@ -164,4 +164,6 @@ python3 scripts/install-text-recipes.py \
 
 Use `--xe-context` for a different verified context length. Activate the dashboard and runner, then select the recipe in Settings. Its HTTP listener uses the shared loopback port 8081.
 
+For a native XE Serve build with two-slot Qwen4 DFlash-2 and the native Observatory endpoints, add `--xe-dflash /path/to/drafter` to the recipe installer. Add `--xe-vision-checkpoint /path/to/bf16-vision-checkpoint` to load the native vision tower in XE Serve. The qualified B70 configuration uses `--xe-context 196608` per slot, a 1,536-token prefill chunk and up to two simultaneous Pi runs. The dashboard reads XE Serve's slot gauges and the runner records phase timings from each task's inference responses.
+
 For Vision, build the additional `qwen4_vision_rope` kernels from the patched checkout. Add `--xe-vision-encoder` with the path to `tools/qwen4_vision_server.py`, `--xe-vision-checkpoint` with the compatible Qwen4 checkpoint containing the BF16 vision weights, and `--xe-vision-transformers` with the source directory of the Qwen4-capable Transformers checkout. The launcher uses the pinned XPU Python image from the vLLM recipe. The encoder runs on the B70 and shares BF16 embeddings with xe-serve through a private Unix socket. Use OpenAI image parts with base64 data URLs.

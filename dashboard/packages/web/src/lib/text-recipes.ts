@@ -7,10 +7,17 @@ const recipes: Record<TextRecipe, [string, string]> = {
   [QWEN4_XE_SERVE]: ['Qwen4-35B-A3B XeBit4', 'xe-serve / MTP2 · Text'],
 };
 
-export function recipeLabel(model?: string, details = false, xeServeVision = false) {
+export function recipeLabel(
+  model?: string,
+  details = false,
+  xeServeVision = false,
+  xeServeDflash = false
+) {
   if (!details && (!model || model === 'Qwen3.8-27B')) return 'Qwen 27B';
   const id = TextRecipeSchema.safeParse(model);
   if (!id.success) return model ?? 'Text';
+  if (details && id.data === QWEN4_XE_SERVE && xeServeDflash)
+    return `Qwen4-35B-A3B XeBit4 · xe-serve / DFlash-2 · 2 slots · ${xeServeVision ? 'Vision' : 'Text'}`;
   if (details && id.data === QWEN4_XE_SERVE && xeServeVision)
     return 'Qwen4-35B-A3B XeBit4 · xe-serve / MTP2 · Vision';
   return details ? recipes[id.data].join(' · ') : recipes[id.data][0];

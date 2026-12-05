@@ -403,7 +403,7 @@ const en = {
   'kpi.ttftHint': 'Average since model start',
   'kpi.gpuUtilization': 'GPU utilization',
   'kpi.prefixHits': 'Prefix-cache hits',
-  'kpi.mtpAcceptance': 'MTP acceptance',
+  'kpi.mtpAcceptance': 'Draft acceptance',
   'kpi.finishedRequests': 'Finished requests',
   'kpi.avgDuration': 'Avg. duration {duration} · since model start',
   'kpi.kvHint': 'Model memory in use',

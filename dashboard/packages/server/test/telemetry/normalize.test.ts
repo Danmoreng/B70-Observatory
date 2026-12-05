@@ -42,6 +42,28 @@ function deriveAt(fixture: TelemetryFixtureValues, nowMs: number, state?: Teleme
 }
 
 describe('deriveTelemetry', () => {
+  it('reads native XE Serve slots and keeps completion-credited output out of the live rate', () => {
+    const state = createTelemetryState();
+    const scrape = (generated: number) =>
+      parsePrometheus(
+        [
+          'xe_serve_num_requests_running 2',
+          'xe_serve_num_requests_waiting 1',
+          'xe_serve_prompt_tokens_total 400',
+          'xe_serve_cached_tokens_total 100',
+          'xe_serve_spec_drafted_tokens_total 60',
+          'xe_serve_spec_accepted_tokens_total 45',
+          `xe_serve_generation_tokens_total ${generated}`,
+        ].join('\n')
+      );
+    deriveTelemetry(scrape(80), T0, state);
+    const result = deriveTelemetry(scrape(120), T1, state);
+    expect(result.requests).toEqual({ running: 2, waiting: 1 });
+    expect(result.tokens).toEqual({ promptTokens: 400, generationTokens: 120 });
+    expect(result.prefixCache?.hitRate).toBe(0.25);
+    expect(result.mtp?.acceptanceRate).toBe(0.75);
+  });
+
   it('normalizes a complete scrape into all payload sections', () => {
     // Two consecutive scrapes on one state so delta-based rates are defined.
     const state = createTelemetryState();

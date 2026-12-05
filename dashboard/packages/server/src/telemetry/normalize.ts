@@ -83,6 +83,19 @@ export const VLLM_METRICS = {
   prefillTimeSum: 'vllm:request_prefill_time_seconds_sum',
 } as const;
 
+const XE_SERVE_METRICS = {
+  requestsRunning: 'xe_serve_num_requests_running',
+  requestsWaiting: 'xe_serve_num_requests_waiting',
+  promptTokens: 'xe_serve_prompt_tokens_total',
+  generationTokens: 'xe_serve_generation_tokens_total',
+  prefillKvComputedSum: 'xe_serve_prefill_tokens_total',
+  prefillTimeSum: 'xe_serve_prefill_seconds_total',
+  prefixCacheQueries: 'xe_serve_prompt_tokens_total',
+  prefixCacheHits: 'xe_serve_cached_tokens_total',
+  mtpDraftTokens: 'xe_serve_spec_drafted_tokens_total',
+  mtpAcceptedTokens: 'xe_serve_spec_accepted_tokens_total',
+} as const;
+
 const FINISHED_REASONS = ['stop', 'length', 'abort', 'error', 'repetition'] as const;
 
 function finiteNumber(value: number | undefined): number | undefined {
@@ -179,16 +192,19 @@ export function deriveTelemetry(
 ): DerivedTelemetry {
   state.lastSuccessAtMs = nowMs;
 
-  const running = finiteNumber(sumOf(parsed, VLLM_METRICS.requestsRunning));
-  const waiting = finiteNumber(sumOf(parsed, VLLM_METRICS.requestsWaiting));
+  const nativeXeServe = parsed.has(XE_SERVE_METRICS.requestsRunning);
+  const metric = (name: keyof typeof XE_SERVE_METRICS) =>
+    finiteNumber(sumOf(parsed, (nativeXeServe ? XE_SERVE_METRICS : VLLM_METRICS)[name]));
+  const running = metric('requestsRunning');
+  const waiting = metric('requestsWaiting');
 
   const kvRaw = finiteNumber(sumOf(parsed, VLLM_METRICS.kvCacheUsage));
   // vLLM reports 0..1; normalize to percent. Values outside [0,1] are
   // malformed and are dropped rather than scaled.
   const kv = kvRaw !== undefined && kvRaw >= 0 && kvRaw <= 1 ? round(kvRaw * 100, 2) : undefined;
 
-  const promptTokens = finiteNumber(sumOf(parsed, VLLM_METRICS.promptTokens));
-  const generationTokens = finiteNumber(sumOf(parsed, VLLM_METRICS.generationTokens));
+  const promptTokens = metric('promptTokens');
+  const generationTokens = metric('generationTokens');
   // vLLM credits a request's full prompt length to prompt_tokens_total at the
   // moment its prefill finishes (a one-shot batch credit), so dividing that
   // counter by wall clock is not a throughput: a long request would produce
@@ -197,15 +213,16 @@ export function deriveTelemetry(
   // per-request finish call and grow monotonically, so their delta ratio over
   // the window of finished requests is the tokens-actually-computed per
   // second of prefill phase (cached tokens excluded).
-  const prefillKvComputedSum = finiteNumber(sumOf(parsed, VLLM_METRICS.prefillKvComputedSum));
-  const prefillTimeSum = finiteNumber(sumOf(parsed, VLLM_METRICS.prefillTimeSum));
+  const prefillKvComputedSum = metric('prefillKvComputedSum');
+  const prefillTimeSum = metric('prefillTimeSum');
+  const phaseNames = nativeXeServe ? XE_SERVE_METRICS : VLLM_METRICS;
   const prefillComputedWindow = counterRate(
-    VLLM_METRICS.prefillKvComputedSum,
+    phaseNames.prefillKvComputedSum,
     prefillKvComputedSum,
     nowMs,
     state
   );
-  const prefillTimeWindow = counterRate(VLLM_METRICS.prefillTimeSum, prefillTimeSum, nowMs, state);
+  const prefillTimeWindow = counterRate(phaseNames.prefillTimeSum, prefillTimeSum, nowMs, state);
   // Δcomputed/Δwall ÷ ΔprefillSeconds/Δwall = Δcomputed ÷ ΔprefillSeconds.
   // Requires ΔprefillSeconds > 0: an idle window (no finished prefill) has
   // no rate at all rather than a fake 0 or a division blow-up.
@@ -215,8 +232,14 @@ export function deriveTelemetry(
     prefillTimeWindow.perSecond > 0
       ? prefillComputedWindow.perSecond / prefillTimeWindow.perSecond
       : undefined;
+  // XE Serve credits its generation counter at request completion. Per-task SSE timings provide decode speed.
   const generationRate = finiteNumber(
-    counterRate(VLLM_METRICS.generationTokens, generationTokens, nowMs, state).perSecond
+    counterRate(
+      VLLM_METRICS.generationTokens,
+      nativeXeServe ? undefined : generationTokens,
+      nowMs,
+      state
+    ).perSecond
   );
   // Average decode throughput per concurrent request: the aggregate real-
   // time rate divided by the number of running requests. Undefined while no
@@ -231,11 +254,11 @@ export function deriveTelemetry(
   // request at admission (full prompt length / cached prefix), so a
   // wall-clock delta is not a rate. No counter windows are tracked for them
   // and no per-second fields are derived (see module documentation).
-  const prefixQueries = finiteNumber(sumOf(parsed, VLLM_METRICS.prefixCacheQueries));
-  const prefixHits = finiteNumber(sumOf(parsed, VLLM_METRICS.prefixCacheHits));
+  const prefixQueries = metric('prefixCacheQueries');
+  const prefixHits = metric('prefixCacheHits');
 
-  const mtpDraft = finiteNumber(sumOf(parsed, VLLM_METRICS.mtpDraftTokens));
-  const mtpAccepted = finiteNumber(sumOf(parsed, VLLM_METRICS.mtpAcceptedTokens));
+  const mtpDraft = metric('mtpDraftTokens');
+  const mtpAccepted = metric('mtpAcceptedTokens');
 
   const successSeries = parsed.get(VLLM_METRICS.requestSuccess);
   let finishedTotal: number | undefined;

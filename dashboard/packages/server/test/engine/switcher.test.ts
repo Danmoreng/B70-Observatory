@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { createGpuSwitch } from '../../src/engine/switcher.js';
 
 afterEach(() => vi.useRealTimers());
-function fixture(metricsPrefix = 'vllm') {
+function fixture(metricsPrefix = 'vllm:') {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-11-15T11:00:00+01:00'));
   const commands: string[][] = [],
@@ -29,7 +29,7 @@ function fixture(metricsPrefix = 'vllm') {
       const target = new URL(String(url));
       if (target.pathname === '/metrics')
         return new Response(
-          `${metricsPrefix}:num_requests_running{model="fixture"} ${state.textRequests}\n${metricsPrefix}:num_requests_waiting{model="fixture"} 0\n`
+          `${metricsPrefix}num_requests_running{model="fixture"} ${state.textRequests}\n${metricsPrefix}num_requests_waiting{model="fixture"} 0\n`
         );
       if (target.pathname === '/health') return new Response('ok');
       if (!state.image) throw new Error('Image engine offline.');
@@ -63,7 +63,7 @@ it('refuses a second independent image-engine owner before changing either servi
   await expect(f.engines.image()).rejects.toThrow('exclusive image-engine ownership');
   expect(f.commands.every((c) => c[0] === 'show')).toBe(true);
 });
-it.each(['vllm', 'xe_serve'])(
+it.each(['vllm:', 'xe_serve:', 'xe_serve_'])(
   'uses %s engine counters to protect direct text requests',
   async (metricsPrefix) => {
     const f = fixture(metricsPrefix);

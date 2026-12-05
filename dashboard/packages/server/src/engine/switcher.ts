@@ -97,7 +97,7 @@ export function createGpuSwitch(
         const metrics = await (await get(textOrigin, '/metrics')).text();
         const counters = [
           ...metrics.matchAll(
-            /^(?:vllm|xe_serve):num_requests_(running|waiting)(?:\{[^\n]*\})?\s+([\d.eE+-]+)/gm
+            /^(?:vllm:|xe_serve[:_])num_requests_(running|waiting)(?:\{[^\n]*\})?\s+([\d.eE+-]+)/gm
           ),
         ];
         const names = new Set(counters.map((m) => m[1]));

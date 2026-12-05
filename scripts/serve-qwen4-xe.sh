@@ -17,8 +17,13 @@ seconds=$((end - $(date +%s)))
 (( seconds > 0 )) || exit 1
 decoder=( "$binary" serve --model "$checkpoint" --kernels "$kernels"
   --host 127.0.0.1 --port 8081 --served-model-name Qwen4-35B-A3B-XeBit4 \
-  --device 0 --max-seq "$context" --max-concurrent 1 --prefill-chunk 2048 \
-  --mtp-k 2 --ngram-residency nvme --prefix-cache-mb 2048 --no-update-check )
+  --device 0 --max-seq "$context" --ngram-residency nvme --prefix-cache-mb 2048 --no-update-check )
+if [[ ${5:-} == --native-dflash ]]; then
+  decoder+=( --dflash "${6:?Supply the DFlash-2 checkpoint}" --dflash-k 7 --max-concurrent 2 --prefill-chunk 1536 )
+  if [[ -n ${7:-} ]]; then decoder+=( --vision-weights "$7" ); fi
+  exec timeout --foreground --signal=TERM --kill-after=30 "$seconds" "${decoder[@]}"
+fi
+decoder+=( --max-concurrent 1 --prefill-chunk 2048 --mtp-k 2 )
 if (( $# == 4 )); then
   exec timeout --foreground --signal=TERM --kill-after=30 "$seconds" "${decoder[@]}"
 fi

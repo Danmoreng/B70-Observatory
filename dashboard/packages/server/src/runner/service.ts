@@ -408,7 +408,8 @@ export class IsolatedAgentService implements AgentController {
       config.textRecipesEnabled ? TextRecipeSchema.parse(config.model) : undefined,
       config.qwen4Enabled,
       config.xeServeEnabled,
-      config.xeServeVision
+      config.xeServeVision,
+      config.xeServeDflash
     );
     if (this.enginePolicy.model) config.model = this.enginePolicy.model;
     this.countInputTokens = createInputTokenCounter(config);
