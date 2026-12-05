@@ -4,7 +4,7 @@ const recipes: Record<TextRecipe, [string, string]> = {
   'Qwen3.8-27B': ['Qwen3.8-27B', 'EXL3 / MTP'],
   'inkling2-mini-exl3-b70': ['Inkling 2 Mini', 'EXL3 / DSpark'],
   'Qwen4-35B-A3B': ['Qwen4-35B-A3B', 'INT4 / MTP2'],
-  [QWEN4_XE_SERVE]: ['Qwen4-35B-A3B', 'xe-serve / XeBit4 / MTP2 · Text'],
+  [QWEN4_XE_SERVE]: ['Qwen4-35B-A3B XeBit4', 'xe-serve / MTP2 · Text'],
 };
 
 export function recipeLabel(model?: string, details = false) {

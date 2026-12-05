@@ -150,7 +150,7 @@ Select **Qwen4-35B-A3B · INT4 / MTP2** in Settings. It serves one request at a 
 
 ### Qwen4 with xe-serve
 
-The optional **Qwen4-35B-A3B · xe-serve / XeBit4 / MTP2 · Text** recipe uses a single Xe2 GPU and the published XeBit4 checkpoint, including the INT8 PLE table. The runner hides its image tools while this profile is selected. Studio can still use the image engine and restores the selected text recipe when returning to text.
+The optional **Qwen4-35B-A3B XeBit4 · xe-serve / MTP2 · Text** recipe uses a single Xe2 GPU and the published XeBit4 checkpoint, including the INT8 PLE table. The runner hides its image tools while this profile is selected. Studio can still use the image engine and restores the selected text recipe when returning to text.
 
 Build [xe-serve v0.4.2](https://github.com/SergiioB/xe-serve/releases/tag/v0.4.2) with `scripts/xe-serve-observatory.patch` applied in the xe-serve checkout. The patch supplies the tokenizer count and request gauges used when sizing Pi's context and draining the engine. With the built binary, its Xe2 kernels and the matching Level Zero runtime installed, register the local recipe while the runner is idle.
 
