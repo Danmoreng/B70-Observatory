@@ -3,6 +3,8 @@ import type { GpuScheduler } from '../engine/gpu-scheduler.js';
 import { z } from 'zod';
 import type { ServerConfig } from '../config.js';
 import { pickForwardedHeaders } from './headers.js';
+import { GatewayError } from './errors.js';
+import { normalizeXeServeImages } from './xe-serve-images.js';
 
 const image = z
   .object({
@@ -60,13 +62,19 @@ export function registerTokenize(
     const disconnect = () => abort.abort();
     request.raw.socket.once('close', disconnect);
     try {
+      await normalizeXeServeImages(body);
+      const payload = JSON.stringify(body);
+      if (Buffer.byteLength(payload) > config.maxRequestBytes)
+        return reply
+          .code(413)
+          .send({ error: 'Tokenizer request exceeds the configured size limit.' });
       release = await gpu?.acquireText(
         AbortSignal.any([abort.signal, AbortSignal.timeout(45 * 60_000)])
       );
       const upstream = await fetch(new URL('/tokenize', config.upstreamUrl), {
         method: 'POST',
         headers: { ...pickForwardedHeaders(request.headers), 'content-type': 'application/json' },
-        body: JSON.stringify(body),
+        body: payload,
         signal: AbortSignal.any([abort.signal, AbortSignal.timeout(10_000)]),
       });
       if (!upstream.ok || !upstream.body) {
@@ -84,7 +92,9 @@ export function registerTokenize(
       if (!Number.isSafeInteger(value.count) || (value.count as number) < 0)
         throw new Error('Invalid count');
       return { count: value.count };
-    } catch {
+    } catch (error) {
+      if (error instanceof GatewayError)
+        return reply.code(error.httpStatus).send({ error: error.clientMessage });
       return reply.code(503).send({ error: 'Tokenizer unavailable.' });
     } finally {
       request.raw.socket.off('close', disconnect);

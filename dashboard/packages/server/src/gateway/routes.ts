@@ -29,6 +29,7 @@ import {
 import { extractUsage, SseMeter, type UpstreamUsage } from './sse.js';
 import { qwen4PiBudget } from './qwen4-pi-budget.js';
 import { normalizeReasoningEffort } from './reasoning.js';
+import { normalizeXeServeImages } from './xe-serve-images.js';
 import { registerTokenize } from './tokenize.js';
 import { createInferenceTransport } from './inference-transport.js';
 import type { GpuScheduler } from '../engine/gpu-scheduler.js';
@@ -300,6 +301,15 @@ export function registerGateway(app: FastifyInstance, options: GatewayOptions): 
           }
 
           try {
+            if (route.url === CHAT_COMPLETIONS_ENDPOINT && (await normalizeXeServeImages(body))) {
+              ctx.raw = Buffer.from(JSON.stringify(body));
+              if (ctx.raw.byteLength > config.maxRequestBytes)
+                throw new GatewayError(
+                  'request_too_large',
+                  413,
+                  UPSTREAM_MESSAGES.request_too_large
+                );
+            }
             const waitStarted = performance.now();
             ctx.releaseGpu = await options.gpu?.acquireText(
               AbortSignal.any([ctx.controller.signal, AbortSignal.timeout(45 * 60_000)])
