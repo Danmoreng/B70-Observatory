@@ -3,11 +3,7 @@
 set -euo pipefail
 checkpoint=$(realpath -- "${1:?Supply the local Qwen4 checkpoint directory}")
 recipe=$(cd -- "$(dirname -- "$0")/.." && pwd)
-end=$(TZ=Europe/Berlin date -d 'today 22:45' +%s)
-seconds=$((end - $(date +%s)))
-(( seconds > 0 )) || exit 1
-exec timeout --foreground --signal=TERM --kill-after=30 "$seconds" \
-  docker run --rm --init --pull=never --name "${B70_QWEN4_CONTAINER:-b70-qwen4-vllm}" \
+exec docker run --rm --init --pull=never --name "${B70_QWEN4_CONTAINER:-b70-qwen4-vllm}" \
   --device /dev/dri/renderD128 --shm-size=1g \
   -e HF_HUB_OFFLINE=1 -e TOKENIZERS_PARALLELISM=false -e VLLM_USE_RUST_FRONTEND=0 \
   -e MALLOC_ARENA_MAX=2 -e MALLOC_TRIM_THRESHOLD_=131072 -e OMP_NUM_THREADS=2 -e MKL_NUM_THREADS=2 \

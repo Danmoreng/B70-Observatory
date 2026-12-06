@@ -12,20 +12,17 @@ binary=${1:?Supply the xe-serve binary}
 checkpoint=${2:?Supply the XeBit4 checkpoint}
 kernels=${3:?Supply the Xe2 kernel directory}
 context=${4:?Supply the qualified context length}
-end=$(TZ=Europe/Berlin date -d 'today 22:45' +%s)
-seconds=$((end - $(date +%s)))
-(( seconds > 0 )) || exit 1
 decoder=( "$binary" serve --model "$checkpoint" --kernels "$kernels"
   --host 127.0.0.1 --port 8081 --served-model-name Qwen4-35B-A3B-XeBit4 \
   --device 0 --max-seq "$context" --ngram-residency nvme --prefix-cache-mb 2048 --no-update-check )
 if [[ ${5:-} == --native-dflash ]]; then
   decoder+=( --dflash "${6:?Supply the DFlash-2 checkpoint}" --dflash-k 7 --max-concurrent 2 --prefill-chunk 1536 )
   if [[ -n ${7:-} ]]; then decoder+=( --vision-weights "$7" ); fi
-  exec timeout --foreground --signal=TERM --kill-after=30 "$seconds" "${decoder[@]}"
+  exec "${decoder[@]}"
 fi
 decoder+=( --max-concurrent 1 --prefill-chunk 2048 --mtp-k 2 )
 if (( $# == 4 )); then
-  exec timeout --foreground --signal=TERM --kill-after=30 "$seconds" "${decoder[@]}"
+  exec "${decoder[@]}"
 fi
 
 encoder_script=${5:?Supply the XPU vision encoder}
@@ -52,8 +49,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 0' INT TERM
 
-timeout --foreground --signal=TERM --kill-after=15 "$seconds" \
-  docker run --rm --init --pull=never --network none --name "$container" \
+docker run --rm --init --pull=never --network none --name "$container" \
     --device /dev/dri/renderD128 --user "$(id -u):$(id -g)" --shm-size=128m \
     -e PYTHONPATH=/transformers -e HF_HUB_OFFLINE=1 -e OMP_NUM_THREADS=2 -e MKL_NUM_THREADS=2 \
     -v "$encoder_script:/encoder.py:ro" -v "$encoder_weights:/weights:ro" \
@@ -68,8 +64,6 @@ for attempt in $(seq 1 90); do
   sleep 1
 done
 test -S "$XE_QWEN4_VISION_SOCKET"
-seconds=$((end - $(date +%s)))
-(( seconds > 0 )) || exit 1
-timeout --foreground --signal=TERM --kill-after=30 "$seconds" "${decoder[@]}" &
+"${decoder[@]}" &
 decoder_pid=$!
 wait -n "$encoder_pid" "$decoder_pid"
