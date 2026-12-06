@@ -248,7 +248,7 @@ describe('ECharts time series', () => {
       true
     );
     expect(option.series).toEqual([
-      expect.objectContaining({ connectNulls: false, smooth: false }),
+      expect.objectContaining({ connectNulls: false, smooth: 0.25, showSymbol: false }),
     ]);
   });
 

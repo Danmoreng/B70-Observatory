@@ -1,13 +1,13 @@
 /* Kotlin Compose: 72px navigation, 6px gaps, 12px panels, 36px controls. */
 .studio-root {
-  --island-canvas-bg: #30313a;
-  --island-surface-bg: #25262b;
-  --island-deep-bg: #25262b;
-  --island-elevated-bg: #30323a;
-  --island-divider: #3b3e46;
-  --island-text-primary: #dcdee4;
-  --island-text-muted: #b6bac3;
-  --island-accent: #56a8f5;
+  --island-canvas-bg: #101112;
+  --island-surface-bg: #181a1d;
+  --island-deep-bg: #111315;
+  --island-elevated-bg: #202327;
+  --island-divider: #30343a;
+  --island-text-primary: #edf2f7;
+  --island-text-muted: #9aa4b2;
+  --island-accent: #14b8a6;
   --island-radius: 10px;
   --bs-border-radius: 10px;
   --bs-border-radius-lg: 12px;
@@ -30,7 +30,7 @@
 :where(.studio-root) .form-control:focus,
 :where(.studio-root) .form-select:focus {
   border-color: var(--island-accent);
-  box-shadow: 0 0 0 2px #56a8f540;
+  box-shadow: 0 0 0 2px #14b8a640;
 }
 :where(.studio-root) .btn-secondary {
   --bs-btn-bg: var(--island-deep-bg);
@@ -46,38 +46,38 @@
   --bs-btn-disabled-border-color: transparent;
 }
 :where(.studio-root) .btn-primary {
-  --bs-btn-bg: #00104b;
-  --bs-btn-border-color: #00104b;
+  --bs-btn-bg: #0f766e;
+  --bs-btn-border-color: #0f766e;
   --bs-btn-color: #fff;
-  --bs-btn-hover-bg: #001a7a;
-  --bs-btn-hover-border-color: #001a7a;
+  --bs-btn-hover-bg: #14b8a6;
+  --bs-btn-hover-border-color: #14b8a6;
 }
 /* The scoped Bootstrap dark selector targets descendants, so explicitly apply
    its tokens to the studio root too. No light alert/input colors in dark mode. */
 .studio-root[data-bs-theme='dark'] {
   color-scheme: dark;
-  --bs-body-bg: #30313a;
-  --bs-body-color: #dcdee4;
-  --bs-body-bg-rgb: 48, 49, 58;
-  --bs-body-color-rgb: 220, 222, 228;
-  --bs-emphasis-color: #dcdee4;
-  --bs-emphasis-color-rgb: 220, 222, 228;
-  --bs-secondary-bg: #25262b;
-  --bs-tertiary-bg: #30323a;
-  --bs-secondary-color: #b6bac3;
-  --bs-secondary-color-rgb: 182, 186, 195;
-  --bs-border-color: #3b3e46;
-  --bs-primary: #56a8f5;
-  --bs-primary-rgb: 86, 168, 245;
-  --bs-link-color: #56a8f5;
-  --bs-link-color-rgb: 86, 168, 245;
-  --bs-link-hover-color: #91c7fb;
-  --bs-danger-text-emphasis: #ff9996;
-  --bs-danger-bg-subtle: #392b30;
-  --bs-danger-border-subtle: #7c454e;
-  --bs-warning-text-emphasis: #e5b567;
-  --bs-warning-bg-subtle: #383128;
-  --bs-warning-border-subtle: #746045;
+  --bs-body-bg: #101112;
+  --bs-body-color: #edf2f7;
+  --bs-body-bg-rgb: 16, 17, 18;
+  --bs-body-color-rgb: 237, 242, 247;
+  --bs-emphasis-color: #edf2f7;
+  --bs-emphasis-color-rgb: 237, 242, 247;
+  --bs-secondary-bg: #181a1d;
+  --bs-tertiary-bg: #202327;
+  --bs-secondary-color: #9aa4b2;
+  --bs-secondary-color-rgb: 154, 164, 178;
+  --bs-border-color: #30343a;
+  --bs-primary: #14b8a6;
+  --bs-primary-rgb: 20, 184, 166;
+  --bs-link-color: #14b8a6;
+  --bs-link-color-rgb: 20, 184, 166;
+  --bs-link-hover-color: #2dd4bf;
+  --bs-danger-text-emphasis: #f87171;
+  --bs-danger-bg-subtle: #2b1a1c;
+  --bs-danger-border-subtle: #6b3238;
+  --bs-warning-text-emphasis: #f59e0b;
+  --bs-warning-bg-subtle: #2a2115;
+  --bs-warning-border-subtle: #6b5227;
   --bs-info-text-emphasis: #91c7fb;
   --bs-info-bg-subtle: #283447;
   --bs-info-border-subtle: #456582;
@@ -101,7 +101,7 @@
   color: #dcdee4;
 }
 .desk-sidebar {
-  background: #25262b;
+  background: #181a1d;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -136,8 +136,8 @@
   font-size: 21px;
 }
 .desk-sidebar nav button.active {
-  background: #56a8f525;
-  color: #56a8f5;
+  background: #14b8a625;
+  color: #14b8a6;
 }
 .desk-sidebar-bottom {
   margin-top: auto;
@@ -235,10 +235,10 @@
   gap: 4px;
   min-height: 28px;
   padding: 0 7px;
-  border: 1px solid #56a8f550;
+  border: 1px solid #14b8a650;
   border-radius: 5px;
   color: #8cc7ff;
-  background: #56a8f518;
+  background: #14b8a618;
   font-size: 11px;
 }
 .desk-enhance-button:disabled {
@@ -251,7 +251,7 @@
   border: 1px solid #626873;
   border-radius: 10px;
   color: #dcdee4;
-  background: #25262b;
+  background: #181a1d;
 }
 .desk-expansion-dialog::backdrop {
   background: #090b10cc;
@@ -322,7 +322,7 @@
   gap: 6px;
 }
 .desk-expansion-ratio input {
-  accent-color: #56a8f5;
+  accent-color: #14b8a6;
 }
 .desk-prompt-toolbar .form-select {
   border: 0;
@@ -332,9 +332,9 @@
   width: 104px;
 }
 .desk-icon-button {
-  border: 1px solid #3b3e46;
+  border: 1px solid #30343a;
   border-radius: 6px;
-  background: #30323a;
+  background: #202327;
   color: #b6bac3;
   width: 32px;
   height: 36px;
@@ -347,7 +347,7 @@
   text-decoration: none;
 }
 .desk-icon-button:hover {
-  background: #3b3e46;
+  background: #30343a;
   color: #dcdee4;
 }
 .desk-icon-button:disabled {
@@ -371,12 +371,12 @@
     sans-serif;
   border: 1px solid #626873;
   border-radius: 6px;
-  background: #25262b;
+  background: #181a1d;
   color: #dcdee4;
 }
 .desk-prompt:focus {
-  border-color: #56a8f5;
-  box-shadow: 0 0 0 1px #56a8f5;
+  border-color: #14b8a6;
+  box-shadow: 0 0 0 1px #14b8a6;
 }
 .desk-parameters {
   flex-shrink: 0;
@@ -388,7 +388,7 @@
 .desk-references {
   flex-shrink: 0;
   min-width: 0;
-  border-top: 1px solid #3b3e46;
+  border-top: 1px solid #30343a;
   padding-top: 6px;
 }
 .desk-reference-toolbar {
@@ -399,8 +399,8 @@
 }
 .desk-mode-switch {
   display: inline-flex;
-  background: #30323a;
-  border: 1px solid #3b3e46;
+  background: #202327;
+  border: 1px solid #30343a;
   border-radius: 6px;
   padding: 2px;
 }
@@ -414,7 +414,7 @@
   padding: 0 10px;
 }
 .desk-mode-switch button.active {
-  background: #56a8f52a;
+  background: #14b8a62a;
   color: #8cc7ff;
 }
 .desk-reference-count {
@@ -431,8 +431,8 @@
 }
 .desk-reference-card {
   flex: 0 0 112px;
-  background: #30323a;
-  border: 1px solid #3b3e46;
+  background: #202327;
+  border: 1px solid #30343a;
   border-radius: 5px;
   overflow: hidden;
 }
@@ -449,7 +449,7 @@
   width: 100%;
   height: 64px;
   object-fit: contain;
-  background: #191b1f;
+  background: #0b0d0f;
 }
 .desk-reference-picture > span:last-child {
   padding: 4px;
@@ -464,7 +464,7 @@
 }
 .desk-reference-actions {
   display: flex;
-  border-top: 1px solid #3b3e46;
+  border-top: 1px solid #30343a;
 }
 .desk-reference-actions button {
   flex: 1;
@@ -489,7 +489,7 @@
   padding: 12px;
   border: 1px solid #626873;
   border-radius: 10px;
-  background: #25262b;
+  background: #181a1d;
   color: #dcdee4;
 }
 .desk-reference-picker::backdrop {
@@ -512,7 +512,7 @@
 }
 .desk-reference-library article {
   min-width: 0;
-  background: #30323a;
+  background: #202327;
   padding: 5px;
   border-radius: 6px;
 }
@@ -529,7 +529,7 @@
   width: 100%;
   height: 110px;
   object-fit: contain;
-  background: #191b1f;
+  background: #0b0d0f;
 }
 .desk-reference-select span {
   padding-top: 5px;
@@ -572,7 +572,7 @@
   width: 100px;
   height: 70px;
   object-fit: contain;
-  background: #191b1f;
+  background: #0b0d0f;
 }
 .desk-saved-references span {
   font-size: 10px;
@@ -588,7 +588,7 @@
   gap: 5px;
 }
 .desk-text-button:hover {
-  color: #56a8f5;
+  color: #14b8a6;
 }
 .desk-param-row {
   display: grid;
@@ -603,9 +603,9 @@
   align-items: stretch;
   height: var(--desk-control-height);
   min-width: 0;
-  border: 1px solid #3b3e46;
+  border: 1px solid #30343a;
   border-radius: 6px;
-  background: #30323a;
+  background: #202327;
   overflow: hidden;
 }
 .desk-inline-field > span {
@@ -635,7 +635,7 @@
 }
 .desk-inline-field select option {
   color: #dcdee4;
-  background: #30323a;
+  background: #202327;
 }
 .desk-param-row.noise-row {
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -655,7 +655,7 @@
   margin: 0;
 }
 .desk-inline-field:focus-within {
-  border-color: #56a8f5;
+  border-color: #14b8a6;
 }
 @container studio-controls (max-width: 440px) {
   .desk-controls .desk-param-row.first-row {
@@ -700,7 +700,7 @@
   font-size: 10px;
 }
 .desk-resolution output {
-  color: #56a8f5;
+  color: #14b8a6;
   font-size: 11px;
   font-weight: 600;
 }
@@ -708,7 +708,7 @@
   width: 100%;
   height: 22px;
   display: block;
-  accent-color: #56a8f5;
+  accent-color: #14b8a6;
   cursor: pointer;
 }
 .desk-param-row.recipe-row {
@@ -725,10 +725,10 @@
 .desk-splitter::after {
   content: '';
   width: 1px;
-  background: #3b3e46;
+  background: #30343a;
 }
 .desk-splitter:hover::after {
-  background: #56a8f5;
+  background: #14b8a6;
 }
 .desk-workspace.prompt-expanded {
   grid-template-columns: 1fr;
@@ -834,7 +834,7 @@
   padding: 0 12px;
   border: 1px solid #626873;
   border-radius: 6px;
-  background: #30323a;
+  background: #202327;
   color: #dcdee4;
   display: inline-flex;
   align-items: center;
@@ -854,7 +854,7 @@
 .desk-history-count {
   height: 36px;
   min-width: 62px;
-  background: #30323a;
+  background: #202327;
   border: 0;
   border-radius: 4px;
   color: #dcdee4;
@@ -864,7 +864,7 @@
   flex-shrink: 0;
   width: 1px;
   height: 36px;
-  background: #3b3e46;
+  background: #30343a;
   margin: 0 4px;
 }
 .desk-model-status {
@@ -874,7 +874,7 @@
   height: 36px;
   padding: 0 10px;
   border-radius: 6px;
-  background: #30323a;
+  background: #202327;
   white-space: nowrap;
   font-size: 12px;
 }
@@ -910,7 +910,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  border-top: 1px solid #3b3e46;
+  border-top: 1px solid #30343a;
 }
 .desk-job-select {
   flex: 1;
@@ -938,7 +938,7 @@
   flex-shrink: 0;
   padding: 3px 6px;
   border-radius: 4px;
-  background: #56a8f518;
+  background: #14b8a618;
   color: #8cc7ff;
   font-size: 10px;
   text-transform: capitalize;
@@ -953,7 +953,7 @@
   color: #a2a8b3;
 }
 .desk-job.selected {
-  border-left: 2px solid #56a8f5;
+  border-left: 2px solid #14b8a6;
   padding-left: 6px;
 }
 .desk-muted {
@@ -965,7 +965,7 @@
   border: 1px solid #626873;
   border-radius: 10px;
   padding: 18px;
-  background: #25262b;
+  background: #181a1d;
   color: #dcdee4;
 }
 .desk-delete-dialog::backdrop {
@@ -1146,7 +1146,7 @@
   justify-content: center;
   overflow: auto;
   min-height: 0;
-  background: #191b1f;
+  background: #0b0d0f;
   padding: 12px;
 }
 .desk-viewer-stage img {
