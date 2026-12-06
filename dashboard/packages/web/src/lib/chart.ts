@@ -10,12 +10,34 @@ export interface ChartSeries {
   points: TimePoint[];
   unit?: 'percent' | 'ratio' | 'watts' | 'tokens_per_second';
   axis?: 'left' | 'right';
+  dashed?: boolean;
 }
+
 export function seriesUnit(series: ChartSeries, percent: boolean): string {
   if (series.unit === 'watts') return 'W';
   if (series.unit === 'percent' || series.unit === 'ratio') return '%';
   return percent ? '%' : 'tok/s';
 }
+
+function areaGradient(hexColor: string) {
+  if (!/^#[0-9a-fA-F]{6}$/.test(hexColor)) {
+    return { color: hexColor, opacity: 0.14 };
+  }
+  return {
+    color: {
+      type: 'linear' as const,
+      x: 0,
+      y: 0,
+      x2: 0,
+      y2: 1,
+      colorStops: [
+        { offset: 0, color: `${hexColor}38` },
+        { offset: 1, color: `${hexColor}03` },
+      ],
+    },
+  };
+}
+
 export function chartOption(
   series: ChartSeries[],
   from: number,
@@ -27,42 +49,55 @@ export function chartOption(
   const dualAxis = hasPower || hasTokens;
   const leftColor = hasTokens
     ? (series.find((item) => item.unit === 'tokens_per_second' && item.axis !== 'right')?.color ??
-      '#76b9f6')
-    : '#a9b8c8';
+      '#38bdf8')
+    : '#9aa4b2';
   const rightColor = hasPower
-    ? '#f5bd69'
-    : (series.find((item) => item.axis === 'right')?.color ?? '#6de2ae');
+    ? '#f59e0b'
+    : (series.find((item) => item.axis === 'right')?.color ?? '#14b8a6');
+
   return {
     animation: false,
     backgroundColor: 'transparent',
-    textStyle: { fontFamily: 'system-ui, sans-serif', color: '#a9b8c8' },
-    grid: { left: 48, right: dualAxis ? 56 : 18, top: 28, bottom: 70 },
+    textStyle: { fontFamily: 'system-ui, sans-serif', color: '#9aa4b2' },
+    grid: { left: 48, right: dualAxis ? 56 : 14, top: 34, bottom: 26 },
     tooltip: {
       trigger: 'axis',
-      renderMode: 'richText',
-      backgroundColor: '#1b2633',
-      borderColor: '#344354',
-      textStyle: { color: '#eef5fa' },
+      backgroundColor: '#181a1d',
+      borderColor: '#30343a',
+      borderWidth: 1,
+      textStyle: { color: '#edf2f7', fontSize: 12 },
+      axisPointer: {
+        type: 'line',
+        lineStyle: {
+          color: '#475569',
+          width: 1,
+          type: 'dashed',
+        },
+      },
       valueFormatter: (value) =>
         value === null || value === undefined
           ? t('chart.noMeasurement')
           : `${formatFixed(Number(value))} ${percent ? '%' : 'tok/s'}`,
     },
     legend: {
-      bottom: 0,
-      textStyle: { color: '#a9b8c8' },
+      top: 2,
+      right: dualAxis ? 52 : 8,
+      textStyle: { color: '#9aa4b2', fontSize: 11 },
       icon: 'roundRect',
-      itemWidth: 14,
+      itemWidth: 10,
       itemHeight: 3,
+      itemGap: 12,
     },
     xAxis: {
       type: 'time',
       min: from,
       max: to,
-      splitNumber: 3,
+      splitNumber: 4,
       axisTick: { show: false },
-      axisLine: { lineStyle: { color: '#304050' } },
+      axisLine: { lineStyle: { color: '#252a30' } },
       axisLabel: {
+        color: '#9aa4b2',
+        fontSize: 10,
         hideOverlap: true,
         formatter: (value) => formatClock(new Date(value).toISOString()).slice(0, 5),
       },
@@ -76,13 +111,20 @@ export function chartOption(
         min: 0,
         ...(percent ? { max: 100 } : {}),
         name: percent ? '%' : hasTokens ? 'Prefill (tok/s)' : 'tok/s',
-        splitNumber: 3,
-        splitLine: { lineStyle: { color: '#24303e' } },
+        nameGap: 10,
+        splitNumber: 4,
+        axisLine: { show: false },
+        axisTick: { show: false },
+        splitLine: { lineStyle: { color: '#252a30' } },
         axisLabel: {
-          ...(hasTokens ? { color: leftColor } : {}),
+          fontSize: 10,
+          color: hasTokens ? leftColor : '#9aa4b2',
           formatter: (value: number) => formatFixed(value, 0),
         },
-        ...(hasTokens ? { nameTextStyle: { color: leftColor } } : {}),
+        nameTextStyle: {
+          fontSize: 10,
+          color: hasTokens ? leftColor : '#9aa4b2',
+        },
       },
       ...(dualAxis
         ? [
@@ -91,32 +133,26 @@ export function chartOption(
               position: 'right' as const,
               min: 0,
               name: hasPower ? 'W' : 'Decode (tok/s)',
-              splitNumber: 3,
+              nameGap: 10,
+              splitNumber: 4,
+              axisLine: { show: false },
+              axisTick: { show: false },
               splitLine: { show: false },
               axisLabel: {
+                fontSize: 10,
                 color: rightColor,
                 formatter: (value: number) => formatFixed(value, 0),
               },
-              nameTextStyle: { color: rightColor },
+              nameTextStyle: {
+                fontSize: 10,
+                color: rightColor,
+              },
             },
           ]
         : []),
     ],
-    dataZoom: [
-      { type: 'inside', filterMode: 'none' },
-      {
-        type: 'slider',
-        height: 14,
-        bottom: 31,
-        borderColor: 'transparent',
-        backgroundColor: '#1b2531',
-        fillerColor: '#375c5544',
-        handleStyle: { color: '#6de2ae' },
-        textStyle: { color: '#a9b8c8' },
-        showDetail: false,
-      },
-    ],
-    series: series.map((s) => ({
+    dataZoom: [{ type: 'inside', filterMode: 'none' }],
+    series: series.map((s, idx) => ({
       id: s.key,
       name: s.label,
       type: 'line',
@@ -128,13 +164,16 @@ export function chartOption(
             ? t('chart.noMeasurement')
             : `${formatFixed(Number(value))} ${seriesUnit(s, percent)}`,
       },
-      smooth: false,
+      smooth: 0.25,
       connectNulls: false,
-      showSymbol: true,
-      symbolSize: 3,
-      lineStyle: { width: 2, color: s.color },
+      showSymbol: false,
+      lineStyle: {
+        width: 1.75,
+        color: s.color,
+        type: s.dashed ? 'dashed' : 'solid',
+      },
       itemStyle: { color: s.color },
-      areaStyle: { color: s.color, opacity: 0.045 },
+      ...(idx === 0 ? { areaStyle: areaGradient(s.color) } : {}),
       emphasis: { focus: 'series' },
     })),
   };
