@@ -352,13 +352,14 @@ onUnmounted(() => {
     </aside>
     <div class="chat-main">
       <header class="chat-heading">
-        <h1>{{ task?.title ?? t('chat.new') }}</h1>
+        <h1 :title="task?.title">{{ task?.title ?? t('chat.new') }}</h1>
         <a
           v-if="task"
           class="chat-project"
           :href="'#/projects/' + encodeURIComponent(task.projectId)"
+          :title="task.projectName"
         >
-          <AppIcon name="folder" />{{ task.projectName }}
+          <AppIcon name="folder" /><span>{{ task.projectName }}</span>
         </a>
         <label v-else class="chat-project">
           {{ t('tasks.project') }}
@@ -459,7 +460,7 @@ onUnmounted(() => {
   grid-template-columns: minmax(150px, 218px) minmax(0, 1fr);
   width: 100%;
   max-width: 1200px;
-  min-height: min(660px, calc(100dvh - 120px));
+  height: clamp(330px, calc(100dvh - 80px), 880px);
   border: 1px solid var(--border);
   border-radius: 12px;
   overflow: hidden;
@@ -486,6 +487,20 @@ onUnmounted(() => {
   margin: 0;
   font-size: 13px;
   flex: 1;
+}
+.history-heading a,
+.chat-actions > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.history-heading a {
+  text-decoration: none;
+}
+.history-heading a .app-icon {
+  width: 15px;
+  height: 15px;
 }
 .chat-history nav {
   display: grid;
@@ -514,6 +529,7 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  min-height: 0;
 }
 .chat-heading {
   flex-wrap: wrap;
@@ -522,17 +538,28 @@ onUnmounted(() => {
 }
 .chat-heading h1 {
   margin: 0;
-  flex: 1 1 180px;
+  min-width: 0;
+  flex: 1 1 160px;
   font-size: 17px;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
 }
 .chat-project {
   color: var(--dim);
   font-size: 13px;
+  max-width: 100%;
+}
+.chat-project span,
+.chat-project select {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .chat-transcript {
-  min-height: 220px;
-  height: clamp(220px, calc(100dvh - 305px), 680px);
+  min-height: 0;
+  flex: 1;
   overflow-y: auto;
   padding: 18px clamp(12px, 4vw, 40px);
 }
@@ -585,6 +612,7 @@ onUnmounted(() => {
 .chat-composer textarea {
   width: 100%;
   min-width: 0;
+  max-height: 24dvh;
   resize: vertical;
 }
 .chat-actions .app-icon,
@@ -595,6 +623,7 @@ onUnmounted(() => {
 @media (max-width: 650px) {
   .chat-page {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
   }
   .chat-history {
     border-right: 0;
@@ -613,7 +642,7 @@ onUnmounted(() => {
     display: inline-flex;
   }
   .chat-history nav {
-    max-height: 35dvh;
+    max-height: min(24dvh, 156px);
   }
   .chat-heading,
   .chat-composer {
@@ -625,8 +654,10 @@ onUnmounted(() => {
   .chat-actions {
     justify-content: flex-end;
   }
-  .chat-transcript {
-    height: clamp(210px, calc(100dvh - 345px), 580px);
+}
+@media (max-width: 580px) {
+  .chat-page {
+    height: clamp(320px, calc(100dvh - 139px), 780px);
   }
 }
 </style>

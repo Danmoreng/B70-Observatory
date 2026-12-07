@@ -2351,13 +2351,24 @@ dd {
     display: none !important;
   }
   .app-sidebar nav {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
+    display: flex;
+    min-width: 0;
+    gap: 4px;
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+  .app-sidebar:has(.sidebar-pins) {
+    grid-template-columns: minmax(0, 1fr) minmax(45px, 20vw) auto;
+  }
+  .app-sidebar .sidebar-pins > p {
+    display: none;
   }
   .app-sidebar nav a {
+    flex: 0 0 auto;
     justify-content: center;
-    min-height: 48px;
-    padding: 6px 10px;
+    min-height: 42px;
+    padding: 6px 8px;
+    white-space: nowrap;
   }
   .app-sidebar.collapsed .sidebar-label {
     display: inline;
@@ -3340,6 +3351,11 @@ dd {
   }
   .project-list-controls > label {
     min-width: 0;
+  }
+}
+@media (max-width: 580px) {
+  .app-stage .stage-content {
+    padding-bottom: 76px;
   }
 }
 
