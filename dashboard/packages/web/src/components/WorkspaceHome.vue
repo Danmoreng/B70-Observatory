@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
 import {
   EngineRuntimesSchema,
+  QWEN4_XE_SERVE,
   type EngineRuntimes,
   type SystemSnapshot,
 } from '@observatory/contracts';
@@ -10,7 +11,12 @@ import { t } from '../lib/i18n.js';
 import RecentWork from './RecentWork.vue';
 import AppIcon from './AppIcon.vue';
 
-defineProps<{ system: SystemSnapshot | null; current: boolean; model?: string }>();
+const props = defineProps<{
+  system: SystemSnapshot | null;
+  current: boolean;
+  model?: string;
+  textRecipe?: string;
+}>();
 const runtimes = ref<EngineRuntimes>();
 const loading = ref(true);
 const session = new AbortController();
@@ -39,10 +45,13 @@ onUnmounted(() => {
   clearTimeout(timer);
 });
 
-const engines = [
-  { key: 'text', name: 'vLLM', icon: 'tasks' },
-  { key: 'image', name: 'ComfyUI', icon: 'studio' },
-] as const;
+const engines = computed(() => {
+  const textEngine = (props.textRecipe ?? props.model) === QWEN4_XE_SERVE ? 'XE Serve' : 'vLLM';
+  return [
+    { key: 'text', name: textEngine, icon: 'tasks' },
+    { key: 'image', name: 'ComfyUI', icon: 'studio' },
+  ] as const;
+});
 
 function duration(seconds: number | undefined): string {
   if (seconds === undefined) return '–';

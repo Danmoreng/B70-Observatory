@@ -1,6 +1,6 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { afterEach, expect, it, vi } from 'vitest';
-import { SystemSnapshotSchema } from '@observatory/contracts';
+import { QWEN4_XE_SERVE, SystemSnapshotSchema } from '@observatory/contracts';
 import WorkspaceHome from '../src/components/WorkspaceHome.vue';
 
 enableAutoUnmount(afterEach);
@@ -71,4 +71,17 @@ it('marks failed engine reads as unknown and labels an older system sample', asy
   expect(page.findAll('[data-state="unknown"]')).toHaveLength(2);
   expect(page.get('.sample-status').text()).toContain('Last reading');
   expect(page.get('.host-uptime strong').text()).toBe('–');
+});
+
+it('uses the selected text recipe to name the engine without current model telemetry', async () => {
+  vi.stubGlobal('fetch', async () => new Response(null, { status: 503 }));
+  const page = mount(WorkspaceHome, {
+    props: { system: null, current: false, textRecipe: QWEN4_XE_SERVE },
+  });
+  await flushPromises();
+  expect(page.get('.home-engine h3').text()).toBe('XE Serve');
+  await page.setProps({ textRecipe: 'Qwen3.8-27B', model: QWEN4_XE_SERVE });
+  expect(page.get('.home-engine h3').text()).toBe('vLLM');
+  await page.setProps({ textRecipe: undefined });
+  expect(page.get('.home-engine h3').text()).toBe('XE Serve');
 });

@@ -186,6 +186,7 @@ const mtpHint = computed(() => {
           v-else-if="appRoute.page === 'overview'"
           :system="system"
           :current="systemCurrent"
+          :text-recipe="engineMode.model"
           :model="telemetryCurrent ? telemetry?.model : undefined"
         >
           <template #kpis>
