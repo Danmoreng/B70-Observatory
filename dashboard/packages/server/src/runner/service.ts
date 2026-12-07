@@ -1,5 +1,5 @@
 import { validateAgentImage } from '@observatory/runner';
-import { TextRecipeSchema, type TextRecipe } from '@observatory/contracts';
+import { QWEN4_XE_SERVE, TextRecipeSchema, type TextRecipe } from '@observatory/contracts';
 import { createGpuSwitch } from '../engine/switcher.js';
 import { RunnerEngineMode, EngineMode } from '../engine/mode.js';
 import { distillRun } from '../memory/distill.js';
@@ -582,10 +582,17 @@ export class IsolatedAgentService implements AgentController {
     return new Set([...this.runs.keys(), ...this.tasks.occupiedRunIds()]).size;
   }
 
+  private runCapacity(): number {
+    const capacity = this.config.maxActiveRuns;
+    return this.enginePolicy.model === QWEN4_XE_SERVE
+      ? Math.min(capacity, this.config.xeServeMaxConcurrent ?? capacity)
+      : capacity;
+  }
+
   private admissionLimit(): number {
     const occupied = new Set(this.tasks.occupiedRunIds());
     const closingRuns = [...this.runs.keys()].filter((runId) => !occupied.has(runId)).length;
-    return Math.max(0, this.config.maxActiveRuns - closingRuns);
+    return Math.max(0, this.runCapacity() - closingRuns);
   }
 
   private queuedSnapshot(accepted: AcceptedRun): AgentRunSnapshot {
@@ -665,7 +672,7 @@ export class IsolatedAgentService implements AgentController {
       }).catch(() => undefined);
       if (!health?.ok || berlinMinutes() >= 22 * 60 + 45) return;
       for (const candidate of this.tasks.interruptedDurableTasks()) {
-        if (this.closing || this.activeRunCount() >= this.config.maxActiveRuns) break;
+        if (this.closing || this.activeRunCount() >= this.runCapacity()) break;
         if (!this.startupRecoveries.has(candidate.runId)) continue;
         const task = this.tasks.getTask(candidate.taskId).task;
         if (task.latestRun.status !== 'interrupted' || task.latestRun.profileId !== 'durable-v1') {
@@ -764,9 +771,9 @@ export class IsolatedAgentService implements AgentController {
         !this.closing &&
         !this.memoryDistilling &&
         berlinMinutes() < 22 * 60 + 45 &&
-        this.activeRunCount() < this.config.maxActiveRuns
+        this.activeRunCount() < this.runCapacity()
       ) {
-        const queued = this.tasks.claimNextQueuedRun(this.config.maxActiveRuns, this.generation);
+        const queued = this.tasks.claimNextQueuedRun(this.runCapacity(), this.generation);
         if (!queued) break;
         try {
           const project = this.tasks.getProject(queued.accepted.projectId);
@@ -1131,7 +1138,7 @@ export class IsolatedAgentService implements AgentController {
         : [];
     if (references.length > 0) input = { ...input, images: references };
     if (!execution.claimed)
-      this.tasks.markStarting(accepted, this.generation, new Date(), this.config.maxActiveRuns);
+      this.tasks.markStarting(accepted, this.generation, new Date(), this.runCapacity());
     const { startedAt, durationMinutes } = this.tasks.runTiming(accepted.runId);
     const deadline = agentRunDeadline(new Date(startedAt), durationMinutes);
     if (!execution.resuming && input.name === undefined) {
@@ -2771,7 +2778,7 @@ export class IsolatedAgentService implements AgentController {
     return AgentRunSnapshotSchema.parse({
       ...snapshot,
       activeRuns: this.activeRunCount(),
-      maxActiveRuns: this.config.maxActiveRuns,
+      maxActiveRuns: this.runCapacity(),
     });
   }
 

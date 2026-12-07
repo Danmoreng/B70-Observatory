@@ -17,7 +17,7 @@ export function recipeLabel(
   const id = TextRecipeSchema.safeParse(model);
   if (!id.success) return model ?? 'Text';
   if (details && id.data === QWEN4_XE_SERVE && xeServeDflash)
-    return `Qwen4-35B-A3B XeBit4 · xe-serve / DFlash-2 · 2 slots · ${xeServeVision ? 'Vision' : 'Text'}`;
+    return `Qwen4-35B-A3B XeBit4 · xe-serve / DFlash-2 · ${xeServeVision ? 'Vision' : 'Text'}`;
   if (details && id.data === QWEN4_XE_SERVE && xeServeVision)
     return 'Qwen4-35B-A3B XeBit4 · xe-serve / MTP2 · Vision';
   return details ? recipes[id.data].join(' · ') : recipes[id.data][0];

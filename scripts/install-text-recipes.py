@@ -38,12 +38,16 @@ def main():
     parser.add_argument('--xe-kernels', type=Path)
     parser.add_argument('--xe-library-dir', type=Path)
     parser.add_argument('--xe-context', type=int, default=196608)
-    parser.add_argument('--xe-dflash', type=Path, help='Native DFlash-2 drafter for two XE Serve slots')
+    parser.add_argument('--xe-dflash', type=Path, help='Native DFlash-2 drafter')
+    parser.add_argument('--xe-upstream-dflash', action='store_true',
+                        help='Use upstream xe-serve DFlash-2 with one inference slot')
     parser.add_argument('--xe-vision-encoder', type=Path)
     parser.add_argument('--xe-vision-checkpoint', type=Path)
     parser.add_argument('--xe-vision-transformers', type=Path)
     parser.add_argument('--config-dir', type=Path, default=Path.home()/'.config/b70-observatory')
     args = parser.parse_args()
+    if args.xe_upstream_dflash and not (args.xe_serve and args.xe_dflash):
+        parser.error('--xe-upstream-dflash requires --xe-serve and --xe-dflash')
     envfile = args.config_dir/'runner.env'
     lines = envfile.read_text().splitlines()
     env = dict(line.split('=',1) for line in lines if '=' in line and not line.startswith('#'))
@@ -83,11 +87,18 @@ def main():
             drafter = args.xe_dflash.resolve(strict=True)
             if not (drafter/'config.json').is_file() or not list(drafter.glob('*.safetensors')):
                 raise SystemExit('Missing native DFlash-2 checkpoint artifacts.')
-            vision_args = ' --native-dflash ' + unit_path(drafter)
+            mode = '--upstream-dflash' if args.xe_upstream_dflash else '--native-dflash'
+            vision_args = f' {mode} ' + unit_path(drafter)
             if args.xe_vision_checkpoint:
                 weights = args.xe_vision_checkpoint.resolve(strict=True)
-                for file in (weights/'config.json', weights/'model.safetensors.index.json',
-                             kernels/'qwen4_vision_encoder_bmg_g31.bin', kernels/'qwen4_vision_rope_bmg_g31.bin'):
+                if args.xe_upstream_dflash:
+                    if weights.is_dir():
+                        weights = weights/'qwen4_vision.safetensors'
+                    artifacts = (weights, kernels/'qwen4_vision_bmg_g31.bin')
+                else:
+                    artifacts = (weights/'config.json', weights/'model.safetensors.index.json',
+                                 kernels/'qwen4_vision_encoder_bmg_g31.bin', kernels/'qwen4_vision_rope_bmg_g31.bin')
+                for file in artifacts:
                     if not file.is_file():
                         raise SystemExit(f'Missing native xe-serve vision artifact: {file}')
                 vision_args += ' ' + unit_path(weights)
@@ -109,7 +120,9 @@ def main():
         if env.get('B70_RUNNER_TEXT_RECIPES') != '1' or source is None:
             raise SystemExit('Install the existing Qwen4 vLLM recipe before adding xe-serve.')
         entry = copy.deepcopy(source)
-        recipe = 'DFlash-2 · 2 slots' if args.xe_dflash else 'MTP2'
+        recipe = 'MTP2'
+        if args.xe_dflash:
+            recipe = 'DFlash-2 · 1 slot' if args.xe_upstream_dflash else 'DFlash-2 · 2 slots'
         entry.update(id=XE_MODEL, name=f'Qwen4-35B-A3B XeBit4 · xe-serve / {recipe}',
                      contextWindow=args.xe_context, input=['text', 'image'] if vision else ['text'])
         if args.xe_dflash:
@@ -131,7 +144,11 @@ ExecStart=/usr/bin/bash {unit_path(ROOT/'scripts/serve-qwen4-xe.sh')} {unit_path
         write(profile, json.dumps(models, indent=2, ensure_ascii=False)+'\n')
         flags = {'B70_RUNNER_XE_SERVE': '1', 'B70_RUNNER_XE_SERVE_VISION': '1' if vision else '0',
                  'B70_RUNNER_XE_SERVE_DFLASH': '1' if args.xe_dflash else '0'}
-        write(envfile, '\n'.join([line for line in lines if line.split('=', 1)[0] not in flags]
+        slot_flag = 'B70_RUNNER_XE_SERVE_MAX_CONCURRENT'
+        if args.xe_upstream_dflash:
+            flags[slot_flag] = '1'
+        managed_flags = flags.keys() | {slot_flag}
+        write(envfile, '\n'.join([line for line in lines if line.split('=', 1)[0] not in managed_flags]
                                   + [f'{key}={value}' for key, value in flags.items()])+'\n')
         subprocess.run(['systemctl', '--user', 'daemon-reload'], check=True)
         return

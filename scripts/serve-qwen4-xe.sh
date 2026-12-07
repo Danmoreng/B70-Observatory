@@ -15,6 +15,12 @@ context=${4:?Supply the qualified context length}
 decoder=( "$binary" serve --model "$checkpoint" --kernels "$kernels"
   --host 127.0.0.1 --port 8081 --served-model-name Qwen4-35B-A3B-XeBit4 \
   --device 0 --max-seq "$context" --ngram-residency nvme --prefix-cache-mb 2048 --no-update-check )
+if [[ ${5:-} == --upstream-dflash ]]; then
+  decoder+=( --dflash "${6:?Supply the DFlash-2 checkpoint}" --dflash-k 7 --mtp-k 0
+    --max-concurrent 1 --prefill-chunk 1536 )
+  if [[ -n ${7:-} ]]; then decoder+=( --vision "$7" ); fi
+  exec "${decoder[@]}"
+fi
 if [[ ${5:-} == --native-dflash ]]; then
   decoder+=( --dflash "${6:?Supply the DFlash-2 checkpoint}" --dflash-k 7 --max-concurrent 2 --prefill-chunk 1536 )
   if [[ -n ${7:-} ]]; then decoder+=( --vision-weights "$7" ); fi

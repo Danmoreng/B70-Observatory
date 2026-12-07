@@ -42,6 +42,7 @@ export const RunnerConfigSchema = z
     xeServeEnabled: z.boolean().optional(),
     xeServeVision: z.boolean().optional(),
     xeServeDflash: z.boolean().optional(),
+    xeServeMaxConcurrent: z.number().int().min(1).max(8).optional(),
     textRecipesEnabled: z.boolean().optional(),
     imageGenerationEnabled: z.boolean().optional(),
     memoryEnabled: z.boolean().optional(),
@@ -177,6 +178,10 @@ export function loadRunnerConfig(env: RunnerEnv = {}): RunnerConfig {
     xeServeEnabled: env.B70_RUNNER_XE_SERVE === '1',
     xeServeVision: env.B70_RUNNER_XE_SERVE_VISION === '1',
     xeServeDflash: env.B70_RUNNER_XE_SERVE_DFLASH === '1',
+    xeServeMaxConcurrent:
+      env.B70_RUNNER_XE_SERVE_MAX_CONCURRENT === undefined
+        ? undefined
+        : Number(env.B70_RUNNER_XE_SERVE_MAX_CONCURRENT),
     textRecipesEnabled: env.B70_RUNNER_TEXT_RECIPES === '1',
     imageGenerationEnabled:
       env.B70_RUNNER_IMAGE_GENERATION_ENABLED === undefined

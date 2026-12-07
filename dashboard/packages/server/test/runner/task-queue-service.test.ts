@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { AgentRunSnapshot } from '@observatory/contracts';
+import { QWEN4_XE_SERVE, type AgentRunSnapshot } from '@observatory/contracts';
 import { IsolatedAgentService } from '../../src/runner/service.js';
 import { AgentTaskStore, type AcceptedRun } from '../../src/runner/task-store.js';
 import { loadRunnerConfig } from '../../src/runner/config.js';
@@ -18,7 +18,7 @@ afterEach(async () => {
   vi.useRealTimers();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
-function fixture(images = false) {
+function fixture(images = false, env: Record<string, string> = {}) {
   vi.setSystemTime(new Date('2026-11-12T14:00:00Z'));
   const root = mkdtempSync(join(tmpdir(), 'b70-queue-service-'));
   roots.push(root);
@@ -56,6 +56,7 @@ function fixture(images = false) {
     B70_RUNNER_REVISION: 'a'.repeat(40),
     B70_RUNNER_MAX_ACTIVE_RUNS: '2',
     B70_RUNNER_ENGINE: 'pi-durable',
+    ...env,
   });
   const store = new AgentTaskStore(join(root, 'tasks.sqlite'));
   const project = store.registerProject({
@@ -136,6 +137,25 @@ describe('task queue service', () => {
       snapshots.slice(0, 3).map((snapshot) => snapshot.runId)
     );
     expect(store.occupiedRunCount()).toBe(2);
+  });
+
+  it('uses the single-slot xe-serve limit for admissions and queue dispatch', async () => {
+    const { store, health, service } = fixture(false, {
+      B70_RUNNER_TEXT_RECIPES: '1',
+      B70_RUNNER_XE_SERVE: '1',
+      B70_RUNNER_XE_SERVE_MAX_CONCURRENT: '1',
+      B70_RUNNER_MODEL: QWEN4_XE_SERVE,
+    });
+    const launch = captureLaunch(service, store);
+    const first = await service.start({ name: 'First', task: 'First' });
+    const second = await service.start({ name: 'Second', task: 'Second' });
+    expect(first.maxActiveRuns).toBe(1);
+    health.mockImplementation(async () => new Response('ok'));
+    await service.resumeDurableWork();
+    expect(launch.mock.calls.map(([run]) => run.runId)).toEqual([first.runId]);
+    store.database.prepare("UPDATE agent_runs SET status='completed' WHERE id=?").run(first.runId!);
+    await service.resumeDurableWork();
+    expect(launch.mock.calls.map(([run]) => run.runId)).toEqual([first.runId, second.runId]);
   });
 
   it('cancels a queued request through the public service without a manager or sandbox', async () => {
