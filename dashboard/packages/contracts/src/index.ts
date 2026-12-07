@@ -564,9 +564,13 @@ export const AgentRunDurationMinutesSchema = z.custom<AgentRunDurationMinutes>(
   'Expected a task duration of 30, 60, 120 or 180 minutes.'
 );
 
+export const AgentTaskPurposeSchema = z.enum(['task', 'chat']);
+export type AgentTaskPurpose = z.infer<typeof AgentTaskPurposeSchema>;
+
 export const StartAgentRunRequestSchema = z
   .object({
     projectId: z.string().uuid().optional(),
+    purpose: AgentTaskPurposeSchema.optional(),
     architectureTarget: ArchitectureTargetSchema.optional(),
     task: z.string().trim().min(1).max(65_536),
     images: AgentInputImagesSchema.optional(),
@@ -773,6 +777,7 @@ export const DurableTaskSummarySchema = z
   .object({
     id: z.string().uuid(),
     title: z.string().min(1).max(160),
+    purpose: AgentTaskPurposeSchema.optional(),
     projectId: z.string().uuid().default('00000000-0000-4000-8000-000000000000'),
     projectName: z.string().min(1).max(160).default('Standardprojekt'),
     durationMinutes: AgentRunDurationMinutesSchema.optional(),
@@ -829,6 +834,18 @@ export const DurableTaskMessageSchema = z
   })
   .strict();
 export type DurableTaskMessage = z.infer<typeof DurableTaskMessageSchema>;
+
+export const ChatTranscriptPageSchema = z
+  .object({
+    items: z.array(DurableTaskMessageSchema).max(100),
+    hasMore: z.boolean(),
+    createdTasks: z
+      .array(z.object({ id: z.string().uuid(), title: z.string().max(160) }).strict())
+      .max(30)
+      .default([]),
+  })
+  .strict();
+export type ChatTranscriptPage = z.infer<typeof ChatTranscriptPageSchema>;
 
 export const SteeringDeliveryStatusSchema = z.enum([
   'stored',

@@ -49,6 +49,15 @@ describe('parseAppRoute', () => {
     });
   });
 
+  it('distinguishes a new chat from a bookmarked conversation', () => {
+    expect(parseAppRoute('#/chat')).toMatchObject({ page: 'chat', chatId: undefined });
+    expect(parseAppRoute('#/chat/new')).toMatchObject({ page: 'chat', chatId: 'new' });
+    expect(parseAppRoute('#/chat/conversation-1')).toMatchObject({
+      page: 'chat',
+      chatId: 'conversation-1',
+    });
+  });
+
   it('maps an agent task hash to the agent page with the task id', () => {
     expect(parseAppRoute('#/agent/task-42')).toEqual({
       page: 'agent',

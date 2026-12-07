@@ -7,6 +7,7 @@ import {
 import { SpeechStatusSchema, SpeechResultSchema } from '@observatory/contracts';
 import {
   RecentWorkSchema,
+  ChatTranscriptPageSchema,
   HistoryChangeSchema,
   MetricsHistoryQuerySchema,
   RequestListQuerySchema,
@@ -559,6 +560,19 @@ export function fetchRecentWork(signal: AbortSignal) {
 
 export function fetchAgentTasks(fetchImpl?: typeof fetch): Promise<DurableTaskList> {
   return agentDataRequest('/api/agent/tasks', parseDurableTaskList, {}, fetchImpl);
+}
+
+export function fetchAgentChats(signal?: AbortSignal): Promise<DurableTaskList> {
+  return agentDataRequest('/api/agent/tasks?purpose=chat', parseDurableTaskList, { signal });
+}
+
+export function fetchChatTranscript(taskId: string, before?: string, signal?: AbortSignal) {
+  const query = before === undefined ? '' : '?before=' + encodeURIComponent(before);
+  return agentDataRequest(
+    `/api/agent/chats/${encodeURIComponent(taskId)}/messages${query}`,
+    (value) => ChatTranscriptPageSchema.parse(value),
+    { signal }
+  );
 }
 
 export function fetchAgentProjects(fetchImpl?: typeof fetch): Promise<AgentProject[]> {

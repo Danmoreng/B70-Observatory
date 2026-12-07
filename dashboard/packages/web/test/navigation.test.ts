@@ -14,9 +14,9 @@ describe('compact application navigation', () => {
 
   it('contains coding and studio destinations and marks the active page', () => {
     const wrapper = mount(AppSidebar, { props: { ...baseProps, page: 'agent' } });
-    const links = wrapper.findAll('nav a');
     expect(wrapper.findAll('.sidebar-label').map((label) => label.text())).toEqual([
       'Overview',
+      'Chat',
       'Tasks',
       'Projects',
       'Image studio',
@@ -25,14 +25,18 @@ describe('compact application navigation', () => {
       'Memory',
       'Settings',
     ]);
-    expect(links[0]?.attributes('href')).toBe('#/overview');
-    expect(links[1]?.attributes('href')).toBe('#/agent');
-    expect(links[1]?.attributes('aria-current')).toBe('page');
-    expect(links[2]?.attributes('href')).toBe('#/projects');
-    expect(links[3]?.attributes('href')).toBe('#/studio');
-    expect(links[4]?.attributes('href')).toBe('#/gallery');
-    expect(links[5]?.attributes('href')).toBe('#/hardware');
-    expect(links[6]?.attributes('href')).toBe('#/memory');
+    expect(wrapper.findAll('nav a').map((link) => link.attributes('href'))).toEqual([
+      '#/overview',
+      '#/chat',
+      '#/agent',
+      '#/projects',
+      '#/studio',
+      '#/gallery',
+      '#/hardware',
+      '#/memory',
+      '#/settings',
+    ]);
+    expect(wrapper.get('nav a[aria-current="page"]').attributes('href')).toBe('#/agent');
   });
 
   it('exposes an accessible collapse action', async () => {

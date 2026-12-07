@@ -51,6 +51,9 @@ const emit = defineEmits<{ select: [taskId: string] }>();
         </option>
       </select>
       <span class="task-filter-count">{{ filtered.length }} / {{ items.length }}</span>
+      <a v-if="project" class="text-button" :href="'#/projects/' + encodeURIComponent(project)">
+        {{ t('projects.open') }}
+      </a>
     </div>
     <div v-if="filtered.length" class="task-table" role="list">
       <button

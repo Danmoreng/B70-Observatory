@@ -7,6 +7,7 @@ import type { AgentRunSnapshot, StartAgentRunRequest } from '@observatory/contra
 export function taskCreationTools(binding: {
   projectId: string;
   taskId: string;
+  turnId?: string;
   create: (request: StartAgentRunRequest) => Promise<AgentRunSnapshot>;
   taskIdForRun: (runId: string) => string;
 }): ToolRegistration[] {
@@ -14,7 +15,7 @@ export function taskCreationTools(binding: {
     defineTool({
       name: 'create_task',
       description:
-        'Queue a new independent coding task in the current project. Use only when the user explicitly asks to create or start new tasks. A source task can queue up to eight tasks. They start automatically when an agent slot is available, inherit no unsaved changes from this run, and cannot create further tasks. Results are never accepted or published automatically. Repeating the same title and instructions returns the same task.',
+        'Queue a new independent coding task in the current project. Use only when the user explicitly asks to create or start new tasks. They start automatically when an agent slot is available, inherit no unsaved changes from this run, and cannot create further tasks. Results are never accepted or published automatically. Repeating the same title and instructions in the same context returns the same task.',
       parameters: obj({
         name: str({ minLength: 1, maxLength: 160 }),
         task: str({ minLength: 1, maxLength: 65536 }),
@@ -26,7 +27,7 @@ export function taskCreationTools(binding: {
         const task = args.task.trim();
         if (!name || !task) throw new Error('Name and task must not be empty.');
         const hex = createHash('sha256')
-          .update(JSON.stringify([binding.taskId, name, task]))
+          .update(JSON.stringify([binding.turnId ?? binding.taskId, name, task]))
           .digest('hex');
         const idempotencyKey = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
         const snapshot = await binding.create({
@@ -50,6 +51,21 @@ export function taskCreationTools(binding: {
             },
           ],
         };
+      },
+    }),
+  ];
+}
+
+export function listChatTasks(list: () => unknown): ToolRegistration[] {
+  return [
+    defineTool({
+      name: 'list_tasks',
+      description: 'Read recent tasks and their current status in this chat’s project.',
+      parameters: obj({}),
+      replay: 'safe',
+      executionMode: 'sequential',
+      async execute() {
+        return { output: [{ type: 'text', text: JSON.stringify(list()) }] };
       },
     }),
   ];

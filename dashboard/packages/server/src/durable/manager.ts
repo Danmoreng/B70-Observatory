@@ -87,6 +87,7 @@ export interface DurableManagerOptions extends Pick<
   instructions: string;
   models: Models;
   env: ExecutionEnv;
+  chat?: boolean;
   browser: boolean;
   desktop?: boolean;
   closeEnvironment: () => Promise<void>;
@@ -198,13 +199,16 @@ export class DurableAgentManager {
       this.options.pauseAt ?? agentRunDeadline(new Date(), input.durationMinutes).pauseAt;
     await mkdir(dirname(this.options.storagePath), { recursive: true, mode: 0o700 });
     const registry = createRegistry();
-    registry.install(createDashboardTools(this.options.browser, this.options.desktop));
     registry.install(
-      createSubagentTools({
-        attach: (childId, name) => this.attachChild(childId, name),
-        finish: (childId, status) => this.finishChild(childId, status),
-      })
+      createDashboardTools(this.options.browser, this.options.desktop, this.options.chat)
     );
+    if (!this.options.chat)
+      registry.install(
+        createSubagentTools({
+          attach: (childId, name) => this.attachChild(childId, name),
+          finish: (childId, status) => this.finishChild(childId, status),
+        })
+      );
     if (this.options.extraTools)
       registry.install({ name: 'b70-extra', tools: this.options.extraTools });
     this.storage = await openNodeSqliteStorage(this.options.storagePath);
@@ -235,7 +239,7 @@ export class DurableAgentManager {
     );
     const instructions = [
       this.options.instructions,
-      await readWorkspaceInstructions(this.options.env),
+      this.options.chat ? '' : await readWorkspaceInstructions(this.options.env),
     ]
       .filter(Boolean)
       .join('\n\n');

@@ -110,6 +110,7 @@ function duration(seconds: number | undefined): string {
       </div>
     </section>
 
+    <RecentWork />
     <section aria-labelledby="resources-heading">
       <header class="resource-heading">
         <h2 id="resources-heading">{{ t('home.resources') }}</h2>
@@ -124,7 +125,6 @@ function duration(seconds: number | undefined): string {
       </p>
       <div class="overview-telemetry"><slot name="kpis" /><slot name="chart" /></div>
     </section>
-    <RecentWork />
   </section>
 </template>
 

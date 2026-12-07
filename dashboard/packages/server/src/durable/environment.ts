@@ -15,16 +15,20 @@ export function createDurableEnvironment(
   workspace: string,
   sandboxRunId: string,
   npmToken?: string,
-  sandboxEndsAt = agentRunDeadline(new Date()).sandboxEndsAt
+  sandboxEndsAt = agentRunDeadline(new Date()).sandboxEndsAt,
+  readOnly = false
 ) {
   const options = {
     runId: sandboxRunId,
     workspacePath: workspace,
     runtimeRoot: config.supportRoot,
     runtimeExecutable: 'durable-env-entry.js',
-    ...(config.browserRuntimeRoot ? { browserRuntimeRoot: config.browserRuntimeRoot } : {}),
-    ...(config.desktopEnabled ? { desktopEnabled: true } : {}),
-    ...(project.dependencyPath
+    readOnly,
+    ...(!readOnly && config.browserRuntimeRoot
+      ? { browserRuntimeRoot: config.browserRuntimeRoot }
+      : {}),
+    ...(!readOnly && config.desktopEnabled ? { desktopEnabled: true } : {}),
+    ...(!readOnly && project.dependencyPath
       ? {
           dependencyRoot: join(project.repositoryPath, project.dependencyPath),
           dependencyTarget: project.dependencyPath,
@@ -33,7 +37,7 @@ export function createDurableEnvironment(
     ...(npmToken ? { npm: { socketRoot: config.inferenceSocketRoot, token: npmToken } } : {}),
     limits: {
       ...DEFAULT_SANDBOX_LIMITS,
-      tasksMax: config.browserRuntimeRoot || config.desktopEnabled ? 512 : 128,
+      tasksMax: !readOnly && (config.browserRuntimeRoot || config.desktopEnabled) ? 512 : 128,
       runtimeSeconds: secondsUntil(sandboxEndsAt),
     },
   };

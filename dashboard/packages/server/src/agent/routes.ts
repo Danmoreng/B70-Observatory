@@ -2,6 +2,7 @@ import { MemoryRequestSchema, MemoryResponseSchema } from '@observatory/contract
 import { randomUUID } from 'node:crypto';
 import {
   AgentRunSnapshotSchema,
+  AgentTaskPurposeSchema,
   AgentLiveChangesSchema,
   AgentLiveChangesQuerySchema,
   AgentTaskTelemetrySchema,
@@ -159,7 +160,7 @@ export function registerAgentRoutes(app: FastifyInstance, agent?: AgentControlle
     }
   });
 
-  app.get('/api/agent/tasks', async (_request, reply) => {
+  app.get<{ Querystring: { purpose?: string } }>('/api/agent/tasks', async (request, reply) => {
     reply.header('cache-control', 'no-store');
     if (agent?.listTasks === undefined) {
       reply.status(503).send({
@@ -168,11 +169,40 @@ export function registerAgentRoutes(app: FastifyInstance, agent?: AgentControlle
       return;
     }
     try {
-      return await agent.listTasks();
+      const purpose = AgentTaskPurposeSchema.safeParse(request.query.purpose ?? 'task');
+      if (!purpose.success)
+        return reply
+          .code(400)
+          .send({ error: { code: 'bad_request', message: 'Invalid task purpose.' } });
+      return await agent.listTasks(purpose.data);
     } catch (error) {
       sendControlError(reply, error);
     }
   });
+
+  app.get<{ Params: { taskId: string }; Querystring: { before?: string } }>(
+    '/api/agent/chats/:taskId/messages',
+    async (request, reply) => {
+      reply.header('cache-control', 'no-store');
+      const { taskId } = request.params;
+      const { before } = request.query;
+      if (!UUID_PATTERN.test(taskId) || (before !== undefined && !UUID_PATTERN.test(before)))
+        return reply
+          .code(400)
+          .send({ error: { code: 'bad_request', message: 'Invalid chat or cursor.' } });
+      if (!agent?.chatTranscript)
+        return reply
+          .code(503)
+          .send({
+            error: { code: 'service_unavailable', message: 'Chat history is unavailable.' },
+          });
+      try {
+        return await agent.chatTranscript(taskId, before);
+      } catch (error) {
+        sendControlError(reply, error);
+      }
+    }
+  );
 
   app.get<{ Params: { taskId: string } }>(
     '/api/agent/tasks/:taskId/changes',

@@ -1,4 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
+import { randomUUID } from 'node:crypto';
 import { deflateSync } from 'node:zlib';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -32,6 +33,82 @@ const options = {
 };
 
 describe('durable agent task store', () => {
+  it('keeps chat turns across reopening without putting them in the task list', () => {
+    const root = mkdtempSync(join(tmpdir(), 'b70-chat-'));
+    roots.push(root);
+    const path = join(root, 'tasks.sqlite');
+    let store = new AgentTaskStore(path);
+    const owner = randomUUID();
+    const first = store.acceptRun({ task: 'First message', purpose: 'chat' }, options);
+    const advance = (run: typeof first, now: Date) => {
+      store.markStarting(run, owner, now);
+      store.updateRunStatus(run.runId, 'running', undefined, now, owner);
+    };
+    const reply = {
+      id: randomUUID(),
+      at: options.now.toISOString(),
+      kind: 'assistant',
+      title: 'Assistant',
+      text: 'First answer',
+    };
+    const saveReply = (run: typeof first, at: Date) =>
+      store.storeFinalAssistant(
+        run.runId,
+        AgentRunSnapshotSchema.parse({
+          service: SERVICE_NAME,
+          enabled: true,
+          status: 'settled',
+          sequence: 1,
+          runId: run.runId,
+          pendingSteering: 0,
+          timeline: [reply],
+        }),
+        at
+      );
+    advance(first, options.now);
+    saveReply(first, options.now);
+    store.updateRunStatus(first.runId, 'completed', undefined, options.now, owner);
+    for (let turn = 2; turn <= 41; turn++) {
+      const now = new Date(options.now.getTime() + turn * 1000);
+      const run = store.acceptContinuation(
+        { taskId: first.taskId, message: `Message ${turn}`, idempotencyKey: randomUUID() },
+        { ...options, now }
+      );
+      advance(run, now);
+      saveReply(run, now); // Old timeline entries are not replies to new turns.
+      store.updateRunStatus(run.runId, 'completed', undefined, now, owner);
+    }
+    store.close();
+    store = new AgentTaskStore(path);
+    stores.push(store);
+    expect(store.listTasks().items).toEqual([]);
+    expect(store.listTasks(false, 'chat').items.map((item) => item.id)).toEqual([first.taskId]);
+    expect(store.recentWork().tasks).toEqual([]);
+    const page = store.chatTranscript(first.taskId);
+    expect(page.hasMore).toBe(true);
+    expect(page.items.map((item) => item.text)).toEqual(
+      Array.from({ length: 40 }, (_, index) => `Message ${index + 2}`)
+    );
+    const older = store.chatTranscript(first.taskId, page.items[0]?.id);
+    expect(older.hasMore).toBe(false);
+    expect(older.items.map((item) => item.text)).toEqual(['First message', 'First answer']);
+  });
+
+  it('links tasks queued by a chat to their conversation while keeping them on the task list', () => {
+    const store = createStore();
+    const chat = store.acceptRun({ task: 'Please create a task', purpose: 'chat' }, options);
+    const child = store.acceptRun(
+      { task: 'Inspect the readme', name: 'Documentation review' },
+      { ...options, enqueue: true, originTaskId: chat.taskId, originRunId: chat.runId }
+    );
+    expect(store.listTasks().items.map((item) => item.id)).toEqual([child.taskId]);
+    expect(store.isAgentCreatedTask(child.taskId)).toBe(true);
+    expect(store.chatTranscript(chat.taskId).createdTasks).toEqual([
+      { id: child.taskId, title: 'Documentation review' },
+    ]);
+    expect(() => store.chatTranscript(child.taskId)).toThrow('Chat not found.');
+  });
+
   it('returns three recent tasks and projects by real activity, including projects without tasks', () => {
     const store = createStore();
     const at = (day: number) => new Date(Date.UTC(2026, 8, day));

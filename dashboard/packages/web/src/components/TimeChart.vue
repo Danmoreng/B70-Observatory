@@ -13,7 +13,7 @@ import VChart from 'vue-echarts';
 import 'vue-echarts/style.css';
 import { chartOption, seriesUnit, type ChartSeries } from '../lib/chart.js';
 import { t } from '../lib/i18n.js';
-import { formatNumber, formatTimestamp } from '../lib/format.js';
+import { formatNumber } from '../lib/format.js';
 use([
   CanvasRenderer,
   LineChart,
@@ -35,7 +35,6 @@ const props = defineProps<{
 }>();
 defineEmits<{ retry: [] }>();
 const ready = ref(false);
-const tableOpen = ref(false);
 const units = computed(() =>
   [...new Set(props.series.map((item) => seriesUnit(item, props.percent ?? false)))].join(' / ')
 );
@@ -44,6 +43,31 @@ const option = computed(() =>
 );
 const hasData = computed(() =>
   props.series.some((series) => series.points.some((point) => point[1] !== null))
+);
+const accessibleSeries = computed(() =>
+  props.series.map((series) => {
+    let latest: number | undefined;
+    let min = Infinity;
+    let max = -Infinity;
+    for (const [, value] of series.points) {
+      if (value === null) continue;
+      latest = value;
+      min = Math.min(min, value);
+      max = Math.max(max, value);
+    }
+    if (latest === undefined)
+      return { key: series.key, label: t('chart.summaryEmpty', { series: series.label }) };
+    const unit = seriesUnit(series, props.percent ?? false);
+    return {
+      key: series.key,
+      label: t('chart.summary', {
+        series: series.label,
+        latest: formatNumber(latest) + ' ' + unit,
+        min: formatNumber(min) + ' ' + unit,
+        max: formatNumber(max) + ' ' + unit,
+      }),
+    };
+  })
 );
 onMounted(() => {
   ready.value = true;
@@ -85,39 +109,8 @@ onUnmounted(() => {
         {{ t('chart.retry') }}
       </button>
     </p>
-    <details class="chart-data" @toggle="tableOpen = ($event.target as HTMLDetailsElement).open">
-      <summary>{{ t('chart.table') }}</summary>
-      <div v-if="tableOpen" class="table-scroll">
-        <table>
-          <caption>
-            {{
-              t('chart.tableCaption', { title })
-            }}
-          </caption>
-          <thead>
-            <tr>
-              <th scope="col">{{ t('chart.time') }}</th>
-              <th scope="col">{{ t('chart.series') }}</th>
-              <th scope="col">{{ t('chart.value') }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <template v-for="item in series" :key="item.key">
-              <tr v-for="point in item.points" :key="`${item.key}-${point[0]}`">
-                <td>{{ formatTimestamp(point[0]) }}</td>
-                <td>{{ item.label }}</td>
-                <td>
-                  {{
-                    point[1] === null
-                      ? t('chart.noMeasurement')
-                      : `${formatNumber(point[1])} ${seriesUnit(item, percent ?? false)}`
-                  }}
-                </td>
-              </tr>
-            </template>
-          </tbody>
-        </table>
-      </div>
-    </details>
+    <ul v-if="accessibleSeries.length && !loading" class="sr-only">
+      <li v-for="summary in accessibleSeries" :key="summary.key">{{ summary.label }}</li>
+    </ul>
   </section>
 </template>

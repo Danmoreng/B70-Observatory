@@ -6,6 +6,8 @@ import {
   ArchitectureTargetSchema,
   DEFAULT_AGENT_RUN_DURATION_MINUTES,
   type AgentRunDurationMinutes,
+  type AgentTaskPurpose,
+  ChatTranscriptPageSchema,
   StartAgentRunRequestSchema,
   AgentRunSnapshotSchema,
   canTransitionRun,
@@ -179,6 +181,7 @@ interface TaskRow {
   result_accepted_at: string | null;
   id: string;
   title: string;
+  purpose: AgentTaskPurpose;
   project_id: string;
   project_name: string;
   architecture_target_json: string | null;
@@ -202,6 +205,18 @@ interface TaskRow {
   finished_at: string | null;
   reason: string | null;
 }
+
+const TASK_SUMMARY_SELECT = `SELECT t.id,t.title,t.purpose,t.project_id,p.name AS project_name,
+       t.architecture_target_json,t.duration_minutes,t.status,t.version,t.created_at,t.updated_at,
+       r.id AS run_id,r.task_id AS run_task_id,r.turn_id,r.status AS run_status,
+       r.version AS run_version,r.profile_id,r.base_revision,r.result_revision,r.files_changed,r.check_status,
+       r.created_at AS run_created_at,r.started_at,r.finished_at,r.reason,
+       EXISTS(SELECT 1 FROM agent_questions q WHERE q.task_id=t.id AND q.status='open') AS has_open_question,
+       (SELECT accepted_at FROM agent_run_results rr WHERE rr.run_id=r.id) AS result_accepted_at
+  FROM agent_tasks t JOIN agent_projects p ON p.id=t.project_id JOIN agent_runs r ON r.id=(
+    SELECT id FROM agent_runs WHERE task_id=t.id AND run_kind='implementation'
+    ORDER BY created_at DESC,rowid DESC LIMIT 1
+  )`;
 
 interface TraceRow {
   id: number;
@@ -516,6 +531,7 @@ function digestRequest(input: StartAgentRunRequest): string {
       JSON.stringify({
         projectId: input.projectId ?? null,
         task: input.task.trim(),
+        ...(input.purpose === 'chat' ? { purpose: input.purpose } : {}),
         ...(input.architectureTarget === undefined
           ? {}
           : { architectureTarget: input.architectureTarget }),
@@ -604,6 +620,7 @@ function summaryFromRow(row: TaskRow) {
   return {
     id: row.id,
     title: row.title,
+    ...(row.purpose === 'chat' ? { purpose: row.purpose } : {}),
     projectId: row.project_id,
     projectName: row.project_name,
     durationMinutes: row.duration_minutes,
@@ -708,6 +725,8 @@ export class AgentTaskStore {
       );
       ensureColumn(this.database, 'agent_projects', 'archived', 'INTEGER NOT NULL DEFAULT 0');
       ensureColumn(this.database, 'agent_tasks', 'project_id', 'TEXT');
+      ensureColumn(this.database, 'agent_tasks', 'purpose', "TEXT NOT NULL DEFAULT 'task'");
+      ensureColumn(this.database, 'agent_queue', 'origin_run_id', 'TEXT');
       ensureColumn(
         this.database,
         'agent_tasks',
@@ -885,6 +904,7 @@ export class AgentTaskStore {
       maxActiveRuns?: number;
       enqueue?: boolean;
       originTaskId?: string;
+      originRunId?: string;
       now?: Date;
       /**
        * Idempotency digests are computed from the original client request. The
@@ -953,11 +973,12 @@ export class AgentTaskStore {
         input.name?.trim() || input.task.trim().split('\n')[0]?.slice(0, 160) || 'Agent task';
       this.database
         .prepare(
-          "INSERT INTO agent_tasks(id,title,project_id,architecture_target_json,duration_minutes,status,version,created_at,updated_at) VALUES(?,?,?,?,?,'open',1,?,?)"
+          "INSERT INTO agent_tasks(id,title,purpose,project_id,architecture_target_json,duration_minutes,status,version,created_at,updated_at) VALUES(?,?,?,?,?,?,'open',1,?,?)"
         )
         .run(
           taskId,
           title,
+          input.purpose ?? 'task',
           projectId,
           input.architectureTarget === undefined ? null : JSON.stringify(input.architectureTarget),
           input.durationMinutes ?? DEFAULT_AGENT_RUN_DURATION_MINUTES,
@@ -999,7 +1020,8 @@ export class AgentTaskStore {
         inputRevision: options.baseRevision,
         created: true,
       };
-      if (options.enqueue) this.insertQueue(accepted, input, '', options.originTaskId);
+      if (options.enqueue)
+        this.insertQueue(accepted, input, '', options.originTaskId, options.originRunId);
       this.database.exec('COMMIT;');
       return accepted;
     } catch (error) {
@@ -1021,27 +1043,31 @@ export class AgentTaskStore {
     accepted: AcceptedRun,
     input: StartAgentRunRequest,
     recentContext: string,
-    originTaskId?: string
+    originTaskId?: string,
+    originRunId?: string
   ): void {
     if (originTaskId && this.isAgentCreatedTask(originTaskId))
       throw new TaskStoreError('conflict', 'Agent-created tasks cannot create more tasks.');
     if (originTaskId) {
       const count = this.database
-        .prepare('SELECT COUNT(*) AS count FROM agent_queue WHERE origin_task_id=?')
-        .get(originTaskId) as { count: number };
+        .prepare(
+          'SELECT COUNT(*) AS count FROM agent_queue WHERE origin_task_id=? AND (? IS NULL OR origin_run_id=?)'
+        )
+        .get(originTaskId, originRunId ?? null, originRunId ?? null) as { count: number };
       if (count.count >= 8)
         throw new TaskStoreError('conflict', 'A task can create at most eight tasks.');
     }
     this.database
       .prepare(
-        'INSERT INTO agent_queue(run_id,accepted_json,input_json,recent_context,origin_task_id) VALUES(?,?,?,?,?)'
+        'INSERT INTO agent_queue(run_id,accepted_json,input_json,recent_context,origin_task_id,origin_run_id) VALUES(?,?,?,?,?,?)'
       )
       .run(
         accepted.runId,
         JSON.stringify(accepted),
         JSON.stringify(StartAgentRunRequestSchema.parse(input)),
         recentContext,
-        originTaskId ?? null
+        originTaskId ?? null,
+        originRunId ?? null
       );
     for (const [position, image] of (input.images ?? []).entries()) {
       this.storeInputImage(accepted.runId, position, {
@@ -2541,14 +2567,24 @@ export class AgentTaskStore {
   }
 
   storeFinalAssistant(runId: string, snapshot: AgentRunSnapshot, at = new Date()): void {
+    const row = this.database
+      .prepare(
+        `SELECT r.task_id,r.turn_id,r.started_at,t.purpose
+                  FROM agent_runs r JOIN agent_tasks t ON t.id=r.task_id WHERE r.id=?`
+      )
+      .get(runId) as
+      | { task_id: string; turn_id: string; started_at: string | null; purpose: AgentTaskPurpose }
+      | undefined;
+    if (row === undefined) return;
     const last = [...snapshot.timeline]
       .reverse()
-      .find((item) => item.kind === 'assistant' && item.text?.trim());
+      .find(
+        (item) =>
+          item.kind === 'assistant' &&
+          item.text?.trim() &&
+          (row.purpose !== 'chat' || (row.started_at !== null && item.at >= row.started_at))
+      );
     if (last?.text === undefined) return;
-    const row = this.database
-      .prepare('SELECT task_id,turn_id FROM agent_runs WHERE id=?')
-      .get(runId) as { task_id: string; turn_id: string } | undefined;
-    if (row === undefined) return;
     this.database
       .prepare(
         "INSERT OR IGNORE INTO agent_messages(id,task_id,turn_id,run_id,role,text,created_at) VALUES(?,?,?,?,'assistant',?,?)"
@@ -2834,7 +2870,7 @@ export class AgentTaskStore {
         SELECT id FROM agent_runs WHERE task_id=t.id AND run_kind='implementation'
         ORDER BY created_at DESC,rowid DESC LIMIT 1
       )
-      WHERE t.status <> 'archived' AND p.archived=0
+      WHERE t.purpose='task' AND t.status <> 'archived' AND p.archived=0
       ORDER BY t.updated_at DESC,t.id LIMIT 3
     `
       )
@@ -2843,7 +2879,8 @@ export class AgentTaskStore {
       .prepare(
         `
       SELECT p.id,p.name,MAX(p.created_at,COALESCE(MAX(t.updated_at),p.created_at)) AS updatedAt
-      FROM agent_projects p LEFT JOIN agent_tasks t ON t.project_id=p.id AND t.status <> 'archived'
+      FROM agent_projects p LEFT JOIN agent_tasks t ON t.project_id=p.id
+        AND t.purpose='task' AND t.status <> 'archived'
       WHERE p.archived=0 GROUP BY p.id ORDER BY updatedAt DESC,p.id LIMIT 3
     `
       )
@@ -2851,22 +2888,23 @@ export class AgentTaskStore {
     return RecentWorkSchema.parse({ tasks, projects });
   }
 
-  listTasks(includeArchived = false): DurableTaskList {
+  listTasks(
+    includeArchived = false,
+    purpose: AgentTaskPurpose = 'task',
+    projectId?: string
+  ): DurableTaskList {
     const rows = this.database
       .prepare(
-        `SELECT t.id,t.title,t.project_id,p.name AS project_name,t.architecture_target_json,t.duration_minutes,t.status,t.version,t.created_at,t.updated_at,
-                r.id AS run_id,r.task_id AS run_task_id,r.turn_id,r.status AS run_status,
-                r.version AS run_version,r.profile_id,r.base_revision,r.result_revision,r.files_changed,r.check_status,
-                r.created_at AS run_created_at,r.started_at,r.finished_at,r.reason,
-                EXISTS(SELECT 1 FROM agent_questions q WHERE q.task_id=t.id AND q.status='open') AS has_open_question,
-                (SELECT accepted_at FROM agent_run_results rr WHERE rr.run_id=r.id) AS result_accepted_at
-           FROM agent_tasks t JOIN agent_projects p ON p.id=t.project_id JOIN agent_runs r ON r.id=(
-             SELECT id FROM agent_runs WHERE task_id=t.id AND run_kind='implementation' ORDER BY created_at DESC,rowid DESC LIMIT 1
-           )
-          ${includeArchived ? '' : "WHERE t.status <> 'archived'"}
+        `${TASK_SUMMARY_SELECT}
+          WHERE t.purpose=? AND (? OR t.status <> 'archived') AND (? IS NULL OR t.project_id=?)
           ORDER BY t.updated_at DESC LIMIT 100`
       )
-      .all() as unknown as TaskRow[];
+      .all(
+        purpose,
+        Number(includeArchived),
+        projectId ?? null,
+        projectId ?? null
+      ) as unknown as TaskRow[];
     const active = this.database
       .prepare(
         `SELECT task_id AS id FROM agent_runs WHERE ${OCCUPIED_RUN_PREDICATE} ORDER BY created_at,id`
@@ -2876,6 +2914,51 @@ export class AgentTaskStore {
       items: rows.map(summaryFromRow),
       ...(active[0] === undefined ? {} : { activeTaskId: active[0].id }),
       activeTaskIds: active.map((row) => row.id),
+    });
+  }
+
+  isChat(taskId: string): boolean {
+    return (
+      this.database
+        .prepare("SELECT 1 FROM agent_tasks WHERE id=? AND purpose='chat'")
+        .get(taskId) !== undefined
+    );
+  }
+
+  chatTranscript(taskId: string, before?: string) {
+    if (!this.isChat(taskId)) throw new TaskStoreError('not_found', 'Chat not found.');
+    const pageSize = 40;
+    const rows = this.database
+      .prepare(
+        `SELECT id,task_id AS taskId,turn_id AS turnId,run_id AS runId,role,text,created_at AS createdAt
+           FROM agent_messages
+          WHERE task_id=? AND (? IS NULL OR rowid < (
+            SELECT rowid FROM agent_messages WHERE task_id=? AND id=?
+          ))
+          ORDER BY rowid DESC LIMIT ?`
+      )
+      .all(taskId, before ?? null, taskId, before ?? null, pageSize + 1);
+    const items: typeof rows = [];
+    let bytes = 0;
+    for (const row of rows.slice(0, pageSize)) {
+      bytes += Buffer.byteLength(JSON.stringify(row));
+      if (bytes > 4 * 1024 * 1024) break;
+      items.push(row);
+    }
+    const createdTasks =
+      before !== undefined
+        ? []
+        : this.database
+            .prepare(
+              `SELECT t.id,t.title FROM agent_queue q
+                 JOIN agent_runs r ON r.id=q.run_id JOIN agent_tasks t ON t.id=r.task_id
+                WHERE q.origin_task_id=? ORDER BY t.created_at DESC,t.id LIMIT 30`
+            )
+            .all(taskId);
+    return ChatTranscriptPageSchema.parse({
+      items: items.reverse(),
+      hasMore: rows.length > items.length,
+      createdTasks,
     });
   }
 
@@ -3019,9 +3102,10 @@ export class AgentTaskStore {
   }
 
   getTask(taskId: string): DurableTaskDetail {
-    const list = this.listTasks(true);
-    const task = list.items.find((item) => item.id === taskId);
-    if (task === undefined) throw new TaskStoreError('not_found', 'Task not found.');
+    const row = this.database.prepare(`${TASK_SUMMARY_SELECT} WHERE t.id=?`).get(taskId) as
+      TaskRow | undefined;
+    if (row === undefined) throw new TaskStoreError('not_found', 'Task not found.');
+    const task = summaryFromRow(row);
     const runs = (
       this.database
         .prepare(
@@ -3029,25 +3113,28 @@ export class AgentTaskStore {
         )
         .all(taskId) as unknown as RunRow[]
     ).map(runFromRow);
-    const messages = this.database
-      .prepare(
-        `SELECT m.id,m.task_id,m.turn_id,m.run_id,m.role,m.text,m.created_at
+    const messages =
+      task.purpose === 'chat'
+        ? []
+        : this.database
+            .prepare(
+              `SELECT m.id,m.task_id,m.turn_id,m.run_id,m.role,m.text,m.created_at
            FROM agent_messages m JOIN agent_turns t ON t.id=m.turn_id
           WHERE m.task_id=? ORDER BY t.ordinal,m.created_at,m.id LIMIT 500`
-      )
-      .all(taskId)
-      .map((row) => {
-        const value = row as Record<string, unknown>;
-        return {
-          id: value.id,
-          taskId: value.task_id,
-          turnId: value.turn_id,
-          runId: value.run_id,
-          role: value.role,
-          text: value.text,
-          createdAt: value.created_at,
-        };
-      });
+            )
+            .all(taskId)
+            .map((row) => {
+              const value = row as Record<string, unknown>;
+              return {
+                id: value.id,
+                taskId: value.task_id,
+                turnId: value.turn_id,
+                runId: value.run_id,
+                role: value.role,
+                text: value.text,
+                createdAt: value.created_at,
+              };
+            });
     const steering = this.database
       .prepare(
         `SELECT id,run_id,text,status,created_at,updated_at,sent_at,acknowledged_at,
@@ -3184,7 +3271,7 @@ export class AgentTaskStore {
     return DurableTaskDetailSchema.parse({
       task,
       runs,
-      telemetry: this.getTaskTelemetry(taskId),
+      ...(task.purpose === 'chat' ? {} : { telemetry: this.getTaskTelemetry(taskId) }),
       messages,
       steering,
       cancellations,

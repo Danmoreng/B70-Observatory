@@ -674,18 +674,6 @@ h3 {
   font-size: 12px;
   pointer-events: none;
 }
-.chart-data {
-  border-top: 1px solid var(--border-subtle);
-  font-size: 11px;
-  color: var(--dim);
-}
-.chart-data summary {
-  padding: 8px 0;
-}
-.chart-data .table-scroll {
-  max-height: 280px;
-  overflow: auto;
-}
 .hardware-strip {
   padding: 0 0 20px;
   border-bottom: 1px solid var(--border);

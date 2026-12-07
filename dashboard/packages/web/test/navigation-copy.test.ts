@@ -17,13 +17,13 @@ it('uses actual SVG icons with accessible names for all main navigation destinat
     },
   });
   const links = wrapper.findAll('nav').at(0)!.findAll('a');
-  expect(links).toHaveLength(8);
+  expect(links).toHaveLength(9);
   for (const link of links) {
     expect(link.find('svg path').exists()).toBe(true);
     expect(link.attributes('aria-label')).toBeTruthy();
     expect(link.find('svg').attributes('aria-hidden')).toBe('true');
   }
-  expect(links[1]!.attributes('aria-current')).toBe('page');
+  expect(wrapper.get('nav a[aria-current="page"]').attributes('href')).toBe('#/agent');
   expect(wrapper.find('.locale-switcher').exists()).toBe(false);
   wrapper.unmount();
 });

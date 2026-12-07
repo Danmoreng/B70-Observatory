@@ -27,6 +27,7 @@ const paths = {
   trash: ['M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7'],
   copy: ['M8 8h13v13H8Z', 'M16 8V3H3v13h5'],
   home: ['M3 10 12 3l9 7v10H3V10Z', 'M9 20v-7h6v7'],
+  chat: ['M4 4h16v12H9l-5 4V4Z', 'M8 8h8M8 12h5'],
   tasks: ['M3 4h18v16H3Z', 'm7 8 4 4-4 4', 'M13 16h4'],
   folder: ['M3 7V5h6l2 3h10v12H3V7Z'],
   studio: ['M14 5H3v16h16V10', 'm3 16 5-5 5 5 3-3 3 3', 'M18 1v6M15 4h6'],

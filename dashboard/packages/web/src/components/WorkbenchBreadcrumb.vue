@@ -6,21 +6,23 @@ import { requestNewTask, workbenchContext as context } from '../composables/useW
 import { t } from '../lib/i18n.js';
 const label = computed(() =>
   t(
-    appRoute.page === 'settings'
-      ? 'settings.title'
-      : appRoute.page === 'studio'
-        ? 'studio.title'
-        : appRoute.page === 'gallery'
-          ? 'studio.gallery'
-          : appRoute.page === 'overview'
-            ? 'sidebar.overview'
-            : appRoute.page === 'memory'
-              ? 'memory.title'
-              : appRoute.page === 'hardware'
-                ? 'sidebar.hardware'
-                : appRoute.page === 'projects'
-                  ? 'projects.title'
-                  : 'sidebar.tasks'
+    appRoute.page === 'chat'
+      ? 'sidebar.chat'
+      : appRoute.page === 'settings'
+        ? 'settings.title'
+        : appRoute.page === 'studio'
+          ? 'studio.title'
+          : appRoute.page === 'gallery'
+            ? 'studio.gallery'
+            : appRoute.page === 'overview'
+              ? 'sidebar.overview'
+              : appRoute.page === 'memory'
+                ? 'memory.title'
+                : appRoute.page === 'hardware'
+                  ? 'sidebar.hardware'
+                  : appRoute.page === 'projects'
+                    ? 'projects.title'
+                    : 'sidebar.tasks'
   )
 );
 const project = computed(
@@ -81,7 +83,7 @@ const currentTask = computed(() => task.value && appRoute.taskId === context.tas
       v-if="
         engineMode.agentsAllowed &&
         !appRoute.taskId &&
-        !['agent', 'settings'].includes(appRoute.page) &&
+        !['agent', 'chat', 'settings'].includes(appRoute.page) &&
         !(appRoute.page === 'projects' && appRoute.projectId)
       "
       class="quiet-button"

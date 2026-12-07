@@ -20,6 +20,8 @@ import {
   type DurableTaskDetail,
   type RecentWork,
   type DurableTaskList,
+  type AgentTaskPurpose,
+  type ChatTranscriptPage,
   type RegenerateTaskTitleResult,
   type DurableTracePage,
   type AgentProject,
@@ -156,7 +158,8 @@ export interface AgentController {
   pause?(input: CancelAgentRunRequest): Promise<AgentRunSnapshot>;
   cancel?(input: CancelAgentRunRequest): Promise<AgentRunSnapshot>;
   recentWork?(): Promise<RecentWork>;
-  listTasks?(): Promise<DurableTaskList>;
+  listTasks?(purpose?: AgentTaskPurpose): Promise<DurableTaskList>;
+  chatTranscript?(taskId: string, before?: string): Promise<ChatTranscriptPage>;
   getTask?(taskId: string): Promise<DurableTaskDetail>;
   getTaskChangeImage?(taskId: string, runId: string, path: string): Promise<AgentRunImagePayload>;
   getTaskChanges?(taskId: string, runId?: string, refresh?: boolean): Promise<AgentLiveChanges>;

@@ -5,11 +5,16 @@ import { obj, str, type Schema } from '@earendil-works/pi-schema';
 import { getOrThrow, type ExecutionEnv } from '@earendil-works/pi-durable/env';
 import { registerBrowserTools, registerDesktopTools } from '@observatory/runner';
 
-export function createDashboardTools(browser: boolean, desktop = false) {
+export function createDashboardTools(browser: boolean, desktop = false, chat = false) {
   const coding = createCodingTools();
   const tools: ToolRegistration[] = [...(coding.tools ?? [])];
   // Reading is replay-safe; writes and shell commands are deliberately not.
   for (const tool of tools) if (tool.name === 'read') Object.assign(tool, { replay: 'safe' });
+  if (chat)
+    return defineExtension({
+      name: 'b70-chat-read',
+      tools: tools.filter((tool) => tool.name === 'read'),
+    });
   tools.push(
     defineTool({
       name: 'ask_user',

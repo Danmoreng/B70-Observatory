@@ -1,12 +1,21 @@
 import { reactive, type Reactive } from 'vue';
 
 export type AppPage =
-  'overview' | 'agent' | 'projects' | 'hardware' | 'memory' | 'studio' | 'gallery' | 'settings';
+  | 'overview'
+  | 'agent'
+  | 'chat'
+  | 'projects'
+  | 'hardware'
+  | 'memory'
+  | 'studio'
+  | 'gallery'
+  | 'settings';
 
 export interface AppRouteState {
   page: AppPage;
   taskId: string | undefined;
   projectId: string | undefined;
+  chatId?: string | undefined;
   nodeId?: string | undefined;
   view?: 'changes' | undefined;
 }
@@ -30,7 +39,7 @@ export const appRoute: Reactive<AppRouteState> = reactive({
  * ignored instead of falling back to the wrong page.
  */
 const routePattern =
-  /^#\/(overview|agent|projects|hardware|memory|studio|gallery|settings)(?:\/([^/?#]+))?\/?(.+)?$/;
+  /^#\/(overview|agent|chat|projects|hardware|memory|studio|gallery|settings)(?:\/([^/?#]+))?\/?(.+)?$/;
 
 function parseSegment(segment: string | undefined): string | undefined {
   if (segment === undefined || segment === '') return undefined;
@@ -58,6 +67,13 @@ export function parseAppRoute(hash: string): AppRouteState {
   if (match?.[1] === 'memory') return { page: 'memory', taskId: undefined, projectId: undefined };
   if (match?.[1] === 'hardware')
     return { page: 'hardware', taskId: undefined, projectId: undefined };
+  if (match?.[1] === 'chat')
+    return {
+      page: 'chat',
+      taskId: undefined,
+      projectId: undefined,
+      chatId: parseSegment(match[2]),
+    };
   if (match?.[1] === 'agent') {
     return {
       page: 'agent',
@@ -88,6 +104,7 @@ export function syncAppRoute(): void {
   appRoute.page = next.page;
   appRoute.taskId = next.taskId;
   appRoute.projectId = next.projectId;
+  appRoute.chatId = next.chatId;
   appRoute.nodeId = next.nodeId;
   appRoute.view = next.view;
 }
@@ -101,7 +118,8 @@ export function navigateTo(
   const location = globalThis.location;
   if (location === undefined || location === null) return;
   let hash = `#/${page}`;
-  if (page === 'agent' && taskId !== undefined) hash = `#/agent/${encodeURIComponent(taskId)}`;
+  if ((page === 'agent' || page === 'chat') && taskId !== undefined)
+    hash = `#/${page}/${encodeURIComponent(taskId)}`;
   if (page === 'projects' && projectId !== undefined) {
     hash = `#/projects/${encodeURIComponent(projectId)}${nodeId === undefined ? '' : `/map/${encodeURIComponent(nodeId)}`}`;
   }

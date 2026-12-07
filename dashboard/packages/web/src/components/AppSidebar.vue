@@ -3,11 +3,11 @@ import { computed } from 'vue';
 import { t } from '../lib/i18n.js';
 import AppIcon from './AppIcon.vue';
 import { useProjectPins } from '../composables/useProjectPins.js';
+import type { AppPage } from '../composables/useAppRoute.js';
 const { pins } = useProjectPins();
 
 const props = defineProps<{
-  page:
-    'overview' | 'agent' | 'projects' | 'hardware' | 'memory' | 'studio' | 'gallery' | 'settings';
+  page: AppPage;
   collapsed: boolean;
   connection: 'connecting' | 'connected' | 'reconnecting';
   sync: 'none' | 'replay' | 'resync';
@@ -28,6 +28,7 @@ const items = [
     labelKey: 'sidebar.overview' as const,
     icon: 'home',
   },
+  { page: 'chat' as const, href: '#/chat', labelKey: 'sidebar.chat' as const, icon: 'chat' },
   { page: 'agent' as const, href: '#/agent', labelKey: 'sidebar.tasks' as const, icon: 'tasks' },
   {
     page: 'projects' as const,

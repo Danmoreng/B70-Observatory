@@ -21,6 +21,7 @@ import {
   DurableTaskDetailSchema,
   RecentWorkSchema,
   DurableTaskListSchema,
+  ChatTranscriptPageSchema,
   DurableTracePageSchema,
   RegenerateTaskTitleResultSchema,
   SERVICE_NAME,
@@ -41,6 +42,7 @@ import {
   type AgentTaskTelemetry,
   type DurableTaskDetail,
   type DurableTaskList,
+  type AgentTaskPurpose,
   type DurableTracePage,
   type RegenerateTaskTitleResult,
   type StartAgentRunRequest,
@@ -185,8 +187,17 @@ export class RunnerAgentClient implements AgentController {
     return RecentWorkSchema.parse(await this.jsonRequest('GET', '/v1/recent-work'));
   }
 
-  async listTasks(): Promise<DurableTaskList> {
-    return DurableTaskListSchema.parse(await this.jsonRequest('GET', '/v1/tasks'));
+  async listTasks(purpose?: AgentTaskPurpose): Promise<DurableTaskList> {
+    return DurableTaskListSchema.parse(
+      await this.jsonRequest('GET', purpose === 'chat' ? '/v1/tasks?purpose=chat' : '/v1/tasks')
+    );
+  }
+
+  async chatTranscript(taskId: string, before?: string) {
+    const query = before === undefined ? '' : '?before=' + encodeURIComponent(before);
+    return ChatTranscriptPageSchema.parse(
+      await this.jsonRequest('GET', `/v1/chats/${encodeURIComponent(taskId)}/messages${query}`)
+    );
   }
 
   async getTask(taskId: string): Promise<DurableTaskDetail> {

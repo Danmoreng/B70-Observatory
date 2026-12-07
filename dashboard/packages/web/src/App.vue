@@ -20,6 +20,7 @@ import CheckRow from './components/CheckRow.vue';
 import RequestList from './components/RequestList.vue';
 import MemoryPanel from './components/MemoryPanel.vue';
 import AgentCockpit from './components/AgentCockpit.vue';
+import ChatPage from './components/ChatPage.vue';
 import WorkbenchBreadcrumb from './components/WorkbenchBreadcrumb.vue';
 import ComputerKpis from './components/ComputerKpis.vue';
 import WorkspaceHome from './components/WorkspaceHome.vue';
@@ -394,6 +395,7 @@ const mtpHint = computed(() => {
           </CollapsibleSection>
           <AppFooter :version="health?.version ?? '–'" :uptime="formatUptime(uptime)" />
         </template>
+        <ChatPage v-else-if="appRoute.page === 'chat'" />
         <template v-else-if="appRoute.page === 'agent'">
           <AgentCockpit />
           <AppFooter
