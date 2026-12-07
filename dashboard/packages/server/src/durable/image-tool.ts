@@ -62,14 +62,15 @@ function imageLocation(cwd: string, args: z.infer<typeof imageCall>) {
 async function imageRound(
   api: ToolExecutionApi,
   runId: string,
-  context: typeof BACKGROUND_CONTEXT
+  context: typeof BACKGROUND_CONTEXT,
+  forChat: boolean
 ) {
   return api.commit(async (tx) => {
     const task = await tx.task(api.taskId);
     const source = z
       .object({ kind: z.literal('model'), assistant: z.number().int().nonnegative() })
       .safeParse(task?.input);
-    if (!source.success || !api.env) return undefined;
+    if (!source.success || (!api.env && !forChat)) return undefined;
     const entry = await tx.entry(source.data.assistant as EntryId);
     if (entry?.conversationId !== api.conversationId) return undefined;
     const message = entry.model?.[0];
@@ -78,12 +79,17 @@ async function imageRound(
       if (call.type !== 'toolCall' || call.name !== 'generate_image') return [];
       const args = imageCall.safeParse(call.arguments);
       if (!args.success) return [];
-      try {
-        const location = imageLocation(api.env!.cwd, args.data);
-        // Keep the membership of batches recorded under the old PNG-only schema.
-        if (args.data.directory === undefined && args.data.path && !location.legacyPath) return [];
-      } catch {
-        return [];
+      if (forChat) {
+        if (args.data.directory !== undefined || args.data.path !== undefined) return [];
+      } else {
+        try {
+          const location = imageLocation(api.env!.cwd, args.data);
+          // Keep the membership of batches recorded under the old PNG-only schema.
+          if (args.data.directory === undefined && args.data.path && !location.legacyPath)
+            return [];
+        } catch {
+          return [];
+        }
       }
       return [{ id: call.id, args: args.data }];
     });
@@ -118,9 +124,11 @@ export function imageTools(
     gatewayUrl: string;
     gatewayToken: string;
     cancelOnAbort: () => boolean;
+    saveChatImage?: (data: Buffer, label: string) => void;
   },
   fetcher: typeof fetch = fetch
 ): ToolRegistration[] {
+  const saveChatImage = binding.saveChatImage;
   const headers = {
     'content-type': 'application/json',
     authorization: 'Bearer ' + binding.gatewayToken,
@@ -128,19 +136,24 @@ export function imageTools(
   return [
     defineTool({
       name: 'generate_image',
-      description:
-        'Generate an original image with local H3 INT8. A prompt is enough. The tool names the files and returns path (source PNG), webPath (compressed WebP for use in apps), and previewPath (WebP for read), plus the inline preview. Inspect the preview directly and use webPath as the asset. For multiple independent images, issue all calls together in one assistant turn so they can render in one GPU batch. Describe each complete image in its prompt. This tool generates new images with an opaque background.',
+      description: saveChatImage
+        ? 'Generate an original image with local H3 INT8 and display it directly in this chat. A prompt is enough. Describe the full image and choose an aspect ratio if requested. For several requested images, issue the calls together in one assistant turn so they can render in one GPU batch.'
+        : 'Generate an original image with local H3 INT8. A prompt is enough. The tool names the files and returns path (source PNG), webPath (compressed WebP for use in apps), and previewPath (WebP for read), plus the inline preview. Inspect the preview directly and use webPath as the asset. For multiple independent images, issue all calls together in one assistant turn so they can render in one GPU batch. Describe each complete image in its prompt. This tool generates new images with an opaque background.',
       parameters: obj(
         {
           prompt: str({ minLength: 1, maxLength: 12000 }),
-          directory: opt(
-            str({
-              minLength: 1,
-              maxLength: 512,
-              description:
-                'Output folder inside the project, for example public/assets. Defaults to assets/generated relative to the working directory.',
-            })
-          ),
+          ...(!saveChatImage
+            ? {
+                directory: opt(
+                  str({
+                    minLength: 1,
+                    maxLength: 512,
+                    description:
+                      'Output folder inside the project, for example public/assets. Defaults to assets/generated relative to the working directory.',
+                  })
+                ),
+              }
+            : {}),
           sizeId: opt(
             str({
               pattern: '^(landscape-(quick|4|8)|portrait-(quick|4|8)|square-4)$',
@@ -149,15 +162,20 @@ export function imageTools(
           ),
           seed: opt(int({ minimum: -1, maximum: 4294967295 })),
         },
-        { open: true }
+        { open: !saveChatImage }
       ), // Execution also accepts the old path field when replaying saved calls.
       executionMode: 'sequential',
       replay: 'safe',
       async execute(rawArgs, api, context) {
-        if (!api.env) throw new Error('Sandbox unavailable.');
         assertMayStartWork();
         const args = imageCall.parse(rawArgs);
-        const location = imageLocation(api.env.cwd, args);
+        const env = api.env;
+        if (!saveChatImage && !env) throw new Error('Sandbox unavailable.');
+        if (saveChatImage && (args.directory !== undefined || args.path !== undefined))
+          throw new Error(
+            'Chat images are saved in the conversation. Supply a prompt without a path.'
+          );
+        const location = saveChatImage ? undefined : imageLocation(env!.cwd, args);
         let key = createHash('sha256')
           .update(JSON.stringify([binding.runId, api.taskId]))
           .digest('hex');
@@ -192,7 +210,7 @@ export function imageTools(
         let batch: z.infer<typeof ImageBatchSchema> | undefined;
         let roundBatch: z.infer<typeof ImageBatchSchema> | undefined;
         try {
-          const round = await imageRound(api, binding.runId, context);
+          const round = await imageRound(api, binding.runId, context, !!saveChatImage);
           if (round) {
             roundBatch = round.batch;
             const probe = async (route: string) => {
@@ -300,12 +318,33 @@ export function imageTools(
           if (original.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a')
             throw new Error('Image artifact is not PNG.');
           const assets = await createImageAssets(original);
+          if (saveChatImage) {
+            signal.throwIfAborted();
+            const image = assets.web.bytes <= 2 * 1024 * 1024 ? assets.web : assets.preview;
+            saveChatImage(image.data, args.prompt.slice(0, 128));
+            return {
+              output: [
+                {
+                  type: 'text' as const,
+                  text: JSON.stringify({
+                    status: 'Displayed in chat',
+                    width: image.width,
+                    height: image.height,
+                    seed: result.seed,
+                    sizeId: result.sizeId,
+                    model: 'MiniMax H3 Image INT8',
+                  }),
+                },
+              ],
+            };
+          }
+          if (!location || !env) throw new Error('Project image destination is unavailable.');
           const destination =
             location.legacyPath ?? posix.join(location.directory, `image-${id}.png`);
           const previewPath = destination.slice(0, -4) + '.preview.webp';
           const webPath = destination.slice(0, -4) + '.webp';
           getOrThrow(
-            await api.env.exec(
+            await env.exec(
               [
                 '/usr/bin/node',
                 '-e',
@@ -322,10 +361,10 @@ export function imageTools(
             [webPath, assets.web.data],
           ] as const) {
             const temporary = path + '.b70-' + id + '.tmp';
-            getOrThrow(await api.env.writeFile(temporary, data, context));
+            getOrThrow(await env.writeFile(temporary, data, context));
             // Link without overwrite, including races between two agent tools.
             const install = getOrThrow(
-              await api.env.exec(
+              await env.exec(
                 [
                   '/usr/bin/node',
                   '-e',
@@ -381,7 +420,9 @@ export function imageTools(
             // selected locally. Recover its committed keys solely for cleanup.
             if (!roundBatch) {
               try {
-                roundBatch = (await imageRound(api, binding.runId, BACKGROUND_CONTEXT))?.batch;
+                roundBatch = (
+                  await imageRound(api, binding.runId, BACKGROUND_CONTEXT, !!saveChatImage)
+                )?.batch;
               } catch {
                 /* A closed Harness may no longer permit a state read. */
               }

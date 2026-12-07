@@ -3359,6 +3359,30 @@ dd {
   }
 }
 
+.app-stage.chat-stage {
+  height: var(--conversation-height, 100dvh);
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
+  overflow: hidden;
+}
+.app-stage.chat-stage .stage-content {
+  height: 100%;
+  min-height: 0;
+  gap: 0;
+  padding: 0;
+}
+.chat-stage .workbench-topbar {
+  padding-inline: 16px;
+}
+@media (max-width: 580px) {
+  .app-stage.chat-stage .stage-content {
+    padding-bottom: 64px;
+  }
+  .chat-stage .workbench-topbar {
+    padding-inline: 10px;
+  }
+}
+
 /* A separate observer pane leaves the complete conversation trace intact. */
 .desktop-panel {
   position: relative;

@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import type {
+  AgentInputImage,
   AgentRunSnapshot,
   ChatTranscriptPage,
   DurableTaskDetail,
-  DurableTaskMessage,
   DurableTaskSummary,
 } from '@observatory/contracts';
 import {
+  agentImageUrl,
   cancelAgentRun,
   fetchAgentChats,
   fetchAgentTask,
@@ -22,6 +23,8 @@ import { t } from '../lib/i18n.js';
 import { runStatusLabel } from '../lib/labels.js';
 import { createUuid } from '../lib/uuid.js';
 import AgentDictation from './agent/AgentDictation.vue';
+import AgentImageAttachments from './agent/AgentImageAttachments.vue';
+import AgentImagePicker from './agent/AgentImagePicker.vue';
 import AppIcon from './AppIcon.vue';
 import MarkdownText from './MarkdownText.vue';
 
@@ -29,7 +32,7 @@ const sessions = shallowRef<DurableTaskSummary[]>([]);
 const sessionsLoaded = ref(false);
 const detail = shallowRef<DurableTaskDetail>();
 const snapshot = shallowRef<AgentRunSnapshot>();
-const messages = shallowRef<DurableTaskMessage[]>([]);
+const messages = shallowRef<ChatTranscriptPage['items']>([]);
 const createdTasks = shallowRef<ChatTranscriptPage['createdTasks']>([]);
 const hasOlder = ref(false);
 const loadingOlder = ref(false);
@@ -37,9 +40,13 @@ const loading = ref(true);
 const sending = ref(false);
 const stopping = ref(false);
 const dictating = ref(false);
+const choosingImages = ref(false);
 const error = ref('');
 const transcriptElement = ref<HTMLElement>();
+const composerElement = ref<HTMLElement>();
+const composerHeight = ref(0);
 const draft = ref('');
+const inputImages = shallowRef<AgentInputImage[]>([]);
 const workspace = computed(() => sessions.value.find((item) => item.chatScope === 'workspace'));
 const archives = computed(() => sessions.value.filter((item) => item.chatScope !== 'workspace'));
 const chatId = computed(() =>
@@ -53,13 +60,22 @@ const archived = computed(
 );
 const run = computed(() => task.value?.latestRun);
 const active = computed(() => ['queued', 'starting', 'running'].includes(run.value?.status ?? ''));
+const generatingImage = computed(
+  () =>
+    snapshot.value?.runId === run.value?.id &&
+    snapshot.value?.timeline.some(
+      (item) =>
+        item.toolName === 'generate_image' && (item.state === 'queued' || item.state === 'running')
+    )
+);
 const canSend = computed(
   () =>
-    !!draft.value.trim() &&
+    (!!draft.value.trim() || inputImages.value.length > 0) &&
     engineMode.value.agentsAllowed &&
     !loading.value &&
     !sending.value &&
     !dictating.value &&
+    !choosingImages.value &&
     !active.value &&
     !archived.value &&
     (chatId.value === undefined || !!detail.value)
@@ -90,7 +106,7 @@ let selection: AbortController | undefined;
 let olderLoaded = false;
 let refreshing: Promise<void> | undefined;
 let refreshAgain = false;
-let retry: { content: string; id: string } | undefined;
+let retry: { content: string; images: AgentInputImage[]; id: string } | undefined;
 
 function showError(cause: unknown) {
   error.value = cause instanceof Error ? cause.message : t('chat.unavailable');
@@ -206,15 +222,35 @@ watch(streamingText, () => {
   if (atBottom()) void scrollToEnd();
 });
 
+watch(composerElement, (element, _, onCleanup) => {
+  if (!element || typeof ResizeObserver === 'undefined') return;
+  const observer = new ResizeObserver(() => {
+    const follow = atBottom();
+    composerHeight.value = element.offsetHeight;
+    if (follow) void scrollToEnd();
+  });
+  observer.observe(element);
+  onCleanup(() => observer.disconnect());
+});
+
 async function submit() {
   if (!canSend.value) return;
-  const content = draft.value.trim();
-  if (retry?.content !== content) retry = { content, id: createUuid() };
+  const typed = draft.value.trim();
+  const content = typed || t('chat.seeAttachments');
+  const images = inputImages.value;
+  if (retry?.content !== content || retry.images !== images)
+    retry = { content, images, id: createUuid() };
   sending.value = true;
   error.value = '';
   try {
-    await startAgentRun({ purpose: 'chat', task: content, idempotencyKey: retry.id });
-    if (draft.value.trim() === content) draft.value = '';
+    await startAgentRun({
+      purpose: 'chat',
+      task: content,
+      idempotencyKey: retry.id,
+      ...(images.length ? { images } : {}),
+    });
+    if (draft.value.trim() === typed) draft.value = '';
+    if (inputImages.value === images) inputImages.value = [];
     retry = undefined;
     await refreshSessions();
     await refreshConversation();
@@ -223,6 +259,10 @@ async function submit() {
   } finally {
     sending.value = false;
   }
+}
+
+function removeImage(index: number) {
+  inputImages.value = inputImages.value.filter((_, position) => position !== index);
 }
 
 async function stop() {
@@ -288,28 +328,31 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <section class="chat-page" :aria-label="t('sidebar.chat')">
-    <div class="chat-main">
-      <header class="chat-heading">
-        <h1 :title="archived ? task?.title : undefined">
-          {{ archived ? (task?.title ?? t('chat.archives')) : t('chat.title') }}
-        </h1>
-        <a v-if="archived" class="text-button" href="#/chat">{{ t('chat.back') }}</a>
-        <details v-else-if="archives.length" class="chat-archives">
-          <summary>{{ t('chat.archives') }}</summary>
-          <nav :aria-label="t('chat.archives')">
-            <a
-              v-for="session in archives"
-              :key="session.id"
-              :href="'#/chat/' + encodeURIComponent(session.id)"
-              :title="session.title"
-            >
-              {{ session.title }} <small>{{ session.projectName }}</small>
-            </a>
-          </nav>
-        </details>
-      </header>
-      <div ref="transcriptElement" class="chat-transcript" :aria-label="t('chat.conversation')">
+  <section
+    class="chat-page"
+    :aria-label="t('sidebar.chat')"
+    :style="{ '--composer-height': composerHeight + 'px' }"
+    :class="{ 'has-composer': !archived }"
+  >
+    <header v-if="archived || archives.length" class="chat-archive-bar">
+      <span v-if="archived" class="chat-archive-title">{{ task?.title }}</span>
+      <a v-if="archived" class="text-button" href="#/chat">{{ t('chat.back') }}</a>
+      <details v-else-if="archives.length" class="chat-archives">
+        <summary>{{ t('chat.archives') }}</summary>
+        <nav :aria-label="t('chat.archives')">
+          <a
+            v-for="session in archives"
+            :key="session.id"
+            :href="'#/chat/' + encodeURIComponent(session.id)"
+            :title="session.title"
+          >
+            {{ session.title }} <small>{{ session.projectName }}</small>
+          </a>
+        </nav>
+      </details>
+    </header>
+    <div ref="transcriptElement" class="chat-transcript" :aria-label="t('chat.conversation')">
+      <div class="chat-thread">
         <button
           v-if="hasOlder"
           class="text-button chat-older"
@@ -321,22 +364,68 @@ onUnmounted(() => {
         </button>
         <p v-if="loading && !messages.length" class="chat-empty">{{ t('label.loading') }}</p>
         <p v-else-if="!chatId && !messages.length" class="chat-empty">{{ t('chat.empty') }}</p>
-        <div
-          v-for="message in messages"
-          :key="message.id"
-          class="chat-message"
-          :class="message.role === 'user' ? 'chat-user' : 'chat-assistant'"
-        >
-          <span class="sr-only">{{ t(message.role === 'user' ? 'chat.you' : 'chat.agent') }}</span>
-          <p v-if="message.role === 'user'">{{ message.text }}</p>
-          <MarkdownText v-else :text="message.text" />
-        </div>
+        <p v-if="archived && error" class="chat-error" role="alert">{{ error }}</p>
+        <template v-for="message in messages" :key="message.id">
+          <div
+            class="chat-message"
+            :class="message.role === 'user' ? 'chat-user' : 'chat-assistant'"
+          >
+            <span class="sr-only">{{
+              t(message.role === 'user' ? 'chat.you' : 'chat.agent')
+            }}</span>
+            <p v-if="message.role === 'user'">{{ message.text }}</p>
+            <MarkdownText v-else :text="message.text" />
+            <div v-if="message.inputImages?.length" class="chat-input-images">
+              <a
+                v-for="image in message.inputImages"
+                :key="image.id"
+                :href="agentImageUrl(image.runId, image.id)"
+                target="_blank"
+                rel="noopener"
+                :title="t('chat.openImage')"
+              >
+                <img
+                  :src="agentImageUrl(image.runId, image.id)"
+                  :alt="image.label ?? t('chat.attachedImage')"
+                  loading="lazy"
+                  :width="image.width"
+                  :height="image.height"
+                />
+              </a>
+            </div>
+          </div>
+          <div v-if="message.images?.length" class="chat-images">
+            <a
+              v-for="image in message.images"
+              :key="image.id"
+              :href="agentImageUrl(image.runId, image.id)"
+              target="_blank"
+              rel="noopener"
+              :title="t('chat.openImage')"
+            >
+              <img
+                :src="agentImageUrl(image.runId, image.id)"
+                :alt="image.label ?? t('chat.generatedImage')"
+                :width="image.width"
+                :height="image.height"
+                loading="lazy"
+                decoding="async"
+              />
+            </a>
+          </div>
+        </template>
         <div v-if="streamingText" class="chat-message chat-assistant">
           <span class="sr-only">{{ t('chat.agent') }}</span>
           <MarkdownText :text="streamingText" />
         </div>
         <p v-if="active" class="chat-progress" role="status">
-          {{ run?.status === 'queued' ? t('chat.queued') : t('chat.replying') }}
+          {{
+            run?.status === 'queued'
+              ? t('chat.queued')
+              : generatingImage
+                ? t('chat.generatingImage')
+                : t('chat.replying')
+          }}
         </p>
         <p
           v-else-if="run && ['failed', 'interrupted', 'cancelled'].includes(run.status)"
@@ -355,79 +444,78 @@ onUnmounted(() => {
           </ul>
         </details>
       </div>
-      <p v-if="error" class="chat-error" role="alert">{{ error }}</p>
-      <form v-if="!archived" class="chat-composer" @submit.prevent="submit">
-        <label class="sr-only" for="chat-message">{{ t('chat.message') }}</label>
-        <textarea
-          id="chat-message"
-          v-model="draft"
-          rows="2"
-          maxlength="65536"
-          :placeholder="t('chat.message')"
-          @keydown.ctrl.enter.prevent="submit"
-          @keydown.meta.enter.prevent="submit"
-        ></textarea>
-        <div class="chat-actions">
-          <AgentDictation
-            compact
-            :disabled="sending"
-            @busy="dictating = $event"
-            @transcript="draft = [draft.trim(), $event].filter(Boolean).join(' ')"
-          />
-          <button
-            v-if="active"
-            class="quiet-button"
-            type="button"
-            :disabled="stopping"
-            @click="stop"
-          >
-            <AppIcon name="stop" />{{ t('chat.stop') }}
-          </button>
-          <button v-else class="primary-button" type="submit" :disabled="!canSend">
-            <AppIcon name="send" />{{ t('chat.send') }}
-          </button>
-        </div>
-      </form>
     </div>
+    <form v-if="!archived" ref="composerElement" class="chat-composer" @submit.prevent="submit">
+      <p v-if="error" class="chat-error" role="alert">{{ error }}</p>
+      <AgentImageAttachments
+        v-if="inputImages.length"
+        :images="inputImages"
+        compact
+        :disabled="sending || choosingImages"
+        @remove="removeImage"
+      />
+      <label class="sr-only" for="chat-message">{{ t('chat.message') }}</label>
+      <textarea
+        id="chat-message"
+        v-model="draft"
+        rows="2"
+        maxlength="65536"
+        :placeholder="t('chat.message')"
+        @keydown.ctrl.enter.prevent="submit"
+        @keydown.meta.enter.prevent="submit"
+      ></textarea>
+      <div class="chat-actions">
+        <AgentImagePicker
+          v-model="inputImages"
+          compact
+          :show-previews="false"
+          :disabled="sending || !engineMode.agentsAllowed"
+          @busy="choosingImages = $event"
+        />
+        <AgentDictation
+          compact
+          :disabled="sending"
+          @busy="dictating = $event"
+          @transcript="draft = [draft.trim(), $event].filter(Boolean).join(' ')"
+        />
+        <button v-if="active" class="quiet-button" type="button" :disabled="stopping" @click="stop">
+          <AppIcon name="stop" />{{ t('chat.stop') }}
+        </button>
+        <button v-else class="primary-button" type="submit" :disabled="!canSend">
+          <AppIcon name="send" />{{ t('chat.send') }}
+        </button>
+      </div>
+    </form>
   </section>
 </template>
 
 <style scoped>
 .chat-page {
-  display: grid;
-  width: 100%;
-  max-width: 1000px;
-  height: clamp(330px, calc(100dvh - 80px), 880px);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  overflow: hidden;
-  background: var(--panel);
-}
-.chat-main {
+  position: relative;
   display: flex;
+  flex: 1;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
 }
-.chat-heading,
+.chat-archive-bar,
 .chat-actions {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-.chat-heading {
+.chat-archive-bar {
   position: relative;
-  padding: 14px 19px;
-  border-bottom: 1px solid var(--border);
+  justify-content: flex-end;
+  padding: 8px 16px 0 0;
 }
-.chat-heading h1 {
-  margin: 0;
-  min-width: 0;
+.chat-archive-title {
   flex: 1;
-  font-size: 17px;
+  min-width: 0;
+  overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  overflow: hidden;
+  color: var(--dim);
 }
 .chat-archives {
   color: var(--dim);
@@ -438,8 +526,8 @@ onUnmounted(() => {
 }
 .chat-archives nav {
   position: absolute;
-  z-index: 1;
-  top: calc(100% - 6px);
+  z-index: 3;
+  top: 100%;
   right: 12px;
   width: min(320px, calc(100% - 24px));
   max-height: 35dvh;
@@ -470,11 +558,19 @@ onUnmounted(() => {
   min-height: 0;
   flex: 1;
   overflow-y: auto;
-  padding: 18px clamp(12px, 4vw, 40px);
+  overscroll-behavior: contain;
+  padding: 18px 16px 12px 0;
+}
+.has-composer .chat-transcript {
+  padding-bottom: calc(max(var(--composer-height), 72px) + 32px);
+  scroll-padding-bottom: calc(max(var(--composer-height), 72px) + 32px);
+}
+.chat-thread {
+  max-width: 1120px;
 }
 .chat-message {
-  max-width: min(100%, 720px);
-  margin: 0 auto 17px;
+  max-width: min(100%, 780px);
+  margin: 0 0 17px;
   padding: 5px 0;
   line-height: 1.55;
   overflow-wrap: anywhere;
@@ -483,10 +579,30 @@ onUnmounted(() => {
   margin: 0;
   white-space: pre-wrap;
 }
+.chat-images {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  max-width: 720px;
+  margin: 0 0 17px;
+}
+.chat-images a {
+  display: block;
+  max-width: 100%;
+}
+.chat-images img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: min(58dvh, 550px);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
 .chat-user {
   max-width: min(90%, 600px);
   width: fit-content;
-  margin-right: 0;
+  margin-left: auto;
   border: 1px solid var(--border);
   background: var(--raised);
   border-radius: 12px 12px 3px 12px;
@@ -505,50 +621,82 @@ onUnmounted(() => {
 .chat-created a {
   color: var(--accent);
 }
+.chat-input-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.chat-input-images img {
+  display: block;
+  width: auto;
+  height: 72px;
+  max-width: min(144px, 100%);
+  object-fit: contain;
+  border-radius: 6px;
+}
 .chat-error {
+  margin: 0;
   color: var(--error);
-  padding: 0 18px;
   font-size: 13px;
 }
 .chat-composer {
+  position: absolute;
+  z-index: 2;
+  inset-inline: 12px;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  max-width: 760px;
+  margin-inline: auto;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: end;
   gap: 8px;
-  padding: 12px 16px;
-  border-top: 1px solid var(--border);
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: 0 6px 26px rgb(0 0 0 / 40%);
+}
+.chat-composer > .chat-error,
+.chat-composer > .image-attachments {
+  grid-column: 1 / -1;
+}
+.chat-composer > .image-attachments {
+  min-width: 0;
+  overflow-x: auto;
+}
+.chat-composer :deep(.image-previews) {
+  flex-wrap: nowrap;
+  margin-top: 0;
+}
+.chat-composer :deep(.image-previews li) {
+  flex: 0 0 88px;
 }
 .chat-composer textarea {
   width: 100%;
   min-width: 0;
+  min-height: 44px;
   max-height: 24dvh;
   resize: vertical;
+  font-size: 16px;
 }
 .chat-actions > button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-height: 44px;
   white-space: nowrap;
 }
 .chat-actions .app-icon {
   width: 15px;
   height: 15px;
 }
-@media (max-width: 650px) {
-  .chat-heading,
-  .chat-composer {
-    padding-inline: 10px;
-  }
+@media (max-width: 440px) {
   .chat-composer {
     grid-template-columns: minmax(0, 1fr);
   }
   .chat-actions {
     justify-content: flex-end;
-  }
-}
-@media (max-width: 580px) {
-  .chat-page {
-    height: clamp(320px, calc(100dvh - 139px), 780px);
   }
 }
 </style>

@@ -838,7 +838,14 @@ export type DurableTaskMessage = z.infer<typeof DurableTaskMessageSchema>;
 
 export const ChatTranscriptPageSchema = z
   .object({
-    items: z.array(DurableTaskMessageSchema).max(100),
+    items: z
+      .array(
+        DurableTaskMessageSchema.extend({
+          images: z.array(AgentTimelineImageSchema).min(1).max(16).optional(),
+          inputImages: z.array(AgentTimelineImageSchema).min(1).max(4).optional(),
+        })
+      )
+      .max(100),
     hasMore: z.boolean(),
     createdTasks: z
       .array(z.object({ id: z.string().uuid(), title: z.string().max(160) }).strict())

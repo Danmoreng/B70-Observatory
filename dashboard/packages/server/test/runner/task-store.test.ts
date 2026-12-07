@@ -40,6 +40,20 @@ describe('durable agent task store', () => {
     let store = new AgentTaskStore(path);
     const owner = randomUUID();
     const first = store.acceptRun({ task: 'First message', purpose: 'chat' }, options);
+    const upload = store.storeInputImage(first.runId, 0, {
+      mimeType: 'image/png',
+      data: pngBuffer(16, 20),
+      label: 'Attachment',
+    });
+    const generated = store.storeImage(first.runId, {
+      mimeType: 'image/png',
+      data: pngBuffer(20, 16),
+      label: 'Generated',
+    });
+    expect(store.chatTranscript(first.taskId).items[0]).toMatchObject({
+      images: [generated],
+      inputImages: [upload],
+    });
     const advance = (run: typeof first, now: Date) => {
       store.markStarting(run, owner, now);
       store.updateRunStatus(run.runId, 'running', undefined, now, owner);
@@ -92,6 +106,9 @@ describe('durable agent task store', () => {
     const older = store.chatTranscript(first.taskId, page.items[0]?.id);
     expect(older.hasMore).toBe(false);
     expect(older.items.map((item) => item.text)).toEqual(['First message', 'First answer']);
+    expect(older.items[0]).toMatchObject({ images: [generated], inputImages: [upload] });
+    expect(older.items[1]?.images).toBeUndefined();
+    expect(store.getRunImage(first.runId, generated.id).data).toEqual(pngBuffer(20, 16));
   });
 
   it('links tasks queued by a chat to their conversation while keeping them on the task list', () => {

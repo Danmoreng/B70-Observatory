@@ -22,10 +22,69 @@ import { GpuScheduler } from '../../src/engine/gpu-scheduler.js';
 import { ImageJobs } from '../../src/engine/image-jobs.js';
 import { buildApp } from '../../src/app.js';
 import { loadServerConfig } from '../../src/config.js';
-import { comfyFixture } from '../engine/image-fixture.js';
+import { comfyFixture, png } from '../engine/image-fixture.js';
 import { validateAgentImage } from '@observatory/runner';
 
 afterEach(() => vi.useRealTimers());
+
+it('renders a chat image through the gateway and saves it without a workspace', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-11-15T11:00:00+01:00'));
+  const prompt = 'A dog snowboarding in fresh powder';
+  const gateway = vi.fn<typeof fetch>(async (url, init) => {
+    const path = new URL(String(url)).pathname;
+    if (init?.method === 'POST') {
+      expect(path).toBe('/v1/image-jobs');
+      expect(JSON.parse(String(init.body))).toMatchObject({ prompt, sizeId: 'landscape-quick' });
+      return Response.json({ accepted: true }, { status: 202 });
+    }
+    if (path.endsWith('/original')) return new Response(png(1536, 1024));
+    return Response.json({
+      id: path.split('/').at(-1),
+      status: 'completed',
+      phase: 'complete',
+      seed: 1,
+      sizeId: 'landscape-quick',
+    });
+  });
+  const save = vi.fn<(data: Buffer, label: string) => void>();
+  const [tool] = imageTools(
+    {
+      runId: randomUUID(),
+      gatewayUrl: 'http://localhost',
+      gatewayToken: 'test-image-secret',
+      cancelOnAbort: () => false,
+      saveChatImage: save,
+    },
+    gateway
+  );
+  expect(tool!.parameters).not.toHaveProperty('properties.directory');
+  const api = {
+    taskId: randomUUID(),
+    commit: async () => undefined,
+    output() {},
+  } as unknown as ToolExecutionApi;
+  await expect(
+    tool!.execute({ prompt, directory: 'public' }, api, BACKGROUND_CONTEXT)
+  ).rejects.toThrow('Supply a prompt without a path');
+  expect(gateway).not.toHaveBeenCalled();
+  const result = await tool!.execute(
+    { prompt, sizeId: 'landscape-quick' },
+    api,
+    BACKGROUND_CONTEXT
+  );
+  expect(result).toMatchObject({
+    output: [{ type: 'text', text: expect.stringContaining('Displayed in chat') }],
+  });
+  expect(save).toHaveBeenCalledTimes(1);
+  const [data, label] = save.mock.calls[0]!;
+  expect(label).toBe(prompt);
+  expect(validateAgentImage('image/webp', data)).toMatchObject({
+    ok: true,
+    width: 1536,
+    height: 1024,
+  });
+});
 
 it('advertises prompt and an optional directory and rejects invalid locations before generating', async () => {
   vi.useFakeTimers({ toFake: ['Date'] });

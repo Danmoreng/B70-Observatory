@@ -8,6 +8,7 @@ import {
   type AgentRunDurationMinutes,
   type AgentTaskPurpose,
   ChatTranscriptPageSchema,
+  type ChatTranscriptPage,
   StartAgentRunRequestSchema,
   AgentRunSnapshotSchema,
   canTransitionRun,
@@ -34,6 +35,7 @@ import {
   type DurableRun,
   type DurableRunStatus,
   type DurableTaskDetail,
+  type DurableTaskMessage,
   type DurableTurnStatus,
   type DurableTaskList,
   type DurableTracePage,
@@ -2982,13 +2984,40 @@ export class AgentTaskStore {
           ))
           ORDER BY rowid DESC LIMIT ?`
       )
-      .all(taskId, before ?? null, taskId, before ?? null, pageSize + 1);
-    const items: typeof rows = [];
+      .all(
+        taskId,
+        before ?? null,
+        taskId,
+        before ?? null,
+        pageSize + 1
+      ) as unknown as DurableTaskMessage[];
+    // Tool output belongs to the user turn even when the agent is still
+    // composing a reply or the turn ends without assistant text.
+    const imagesForRun = this.database.prepare(`
+      SELECT id,run_id,mime_type,byte_length,width,height,label FROM agent_images i
+        WHERE i.run_id=? AND NOT EXISTS (
+          SELECT 1 FROM agent_input_images a WHERE a.run_id=i.run_id AND a.image_id=i.id
+        )
+        ORDER BY created_at,i.rowid LIMIT 16
+    `);
+    const items: ChatTranscriptPage['items'] = [];
     let bytes = 0;
     for (const row of rows.slice(0, pageSize)) {
-      bytes += Buffer.byteLength(JSON.stringify(row));
+      const runId = row.role === 'user' ? row.runId : undefined;
+      const images = runId
+        ? (imagesForRun.all(runId) as unknown as Array<Omit<ImageRow, 'data'>>).map((image) =>
+            this.imageFromRow(image)
+          )
+        : [];
+      const inputImages = runId ? this.taskInputImageMetadata(taskId, runId) : [];
+      const item = {
+        ...row,
+        ...(images.length ? { images } : {}),
+        ...(inputImages.length ? { inputImages } : {}),
+      };
+      bytes += Buffer.byteLength(JSON.stringify(item));
       if (bytes > 4 * 1024 * 1024) break;
-      items.push(row);
+      items.push(item);
     }
     const createdTasks =
       before !== undefined

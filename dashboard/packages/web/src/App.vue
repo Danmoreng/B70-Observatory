@@ -78,6 +78,7 @@ const engineOpen = ref(false);
 const cacheOpen = ref(false);
 const systemOpen = ref(false);
 const taskFocused = computed(() => appRoute.page === 'agent' && appRoute.taskId !== undefined);
+const chatFocused = computed(() => appRoute.page === 'chat');
 const visibleHeight = ref<number>();
 function updateVisibleHeight(): void {
   visibleHeight.value = window.visualViewport?.height ?? window.innerHeight;
@@ -144,13 +145,16 @@ const mtpHint = computed(() => {
   <main
     class="stage"
     :style="
-      taskFocused && visibleHeight ? { '--conversation-height': `${visibleHeight}px` } : undefined
+      (taskFocused || chatFocused) && visibleHeight
+        ? { '--conversation-height': `${visibleHeight}px` }
+        : undefined
     "
     :class="{
       'login-stage': !enabled,
       'app-stage': enabled,
       'sidebar-collapsed': enabled && sidebarCollapsed,
       'conversation-stage': enabled && taskFocused,
+      'chat-stage': enabled && chatFocused,
       'studio-stage': enabled && ['studio', 'gallery'].includes(appRoute.page),
     }"
   >
