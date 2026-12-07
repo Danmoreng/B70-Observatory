@@ -104,6 +104,7 @@ let unsubscribe: (() => void) | undefined;
 let timer: ReturnType<typeof setTimeout>;
 let selection: AbortController | undefined;
 let olderLoaded = false;
+let followingLatest = true;
 let refreshing: Promise<void> | undefined;
 let refreshAgain = false;
 let retry: { content: string; images: AgentInputImage[]; id: string } | undefined;
@@ -123,6 +124,10 @@ async function refreshSessions() {
 function atBottom() {
   const el = transcriptElement.value;
   return el === undefined || el.scrollHeight - el.scrollTop - el.clientHeight < 72;
+}
+
+function updateFollowing() {
+  followingLatest = atBottom();
 }
 
 async function scrollToEnd() {
@@ -209,6 +214,7 @@ watch(
     messages.value = [];
     createdTasks.value = [];
     olderLoaded = false;
+    followingLatest = true;
     hasOlder.value = false;
     loadingOlder.value = false;
     error.value = '';
@@ -228,6 +234,15 @@ watch(composerElement, (element, _, onCleanup) => {
     const follow = atBottom();
     composerHeight.value = element.offsetHeight;
     if (follow) void scrollToEnd();
+  });
+  observer.observe(element);
+  onCleanup(() => observer.disconnect());
+});
+
+watch(transcriptElement, (element, _, onCleanup) => {
+  if (!element || typeof ResizeObserver === 'undefined') return;
+  const observer = new ResizeObserver(() => {
+    if (followingLatest) void scrollToEnd();
   });
   observer.observe(element);
   onCleanup(() => observer.disconnect());
@@ -351,7 +366,12 @@ onUnmounted(() => {
         </nav>
       </details>
     </header>
-    <div ref="transcriptElement" class="chat-transcript" :aria-label="t('chat.conversation')">
+    <div
+      ref="transcriptElement"
+      class="chat-transcript"
+      :aria-label="t('chat.conversation')"
+      @scroll.passive="updateFollowing"
+    >
       <div class="chat-thread">
         <button
           v-if="hasOlder"
@@ -680,7 +700,7 @@ onUnmounted(() => {
   width: 100%;
   min-width: 0;
   min-height: 44px;
-  max-height: 24dvh;
+  max-height: calc(var(--conversation-height, 100dvh) * 0.24);
   resize: vertical;
   font-size: 16px;
 }

@@ -3361,10 +3361,16 @@ dd {
 
 .app-stage.chat-stage {
   --chat-gutter: 16px;
+  position: fixed;
+  inset: var(--chat-viewport-top, 0px) 0 auto;
   height: var(--conversation-height, 100dvh);
   min-height: 0;
   grid-template-rows: minmax(0, 1fr);
   overflow: hidden;
+}
+.chat-stage .app-sidebar {
+  height: 100%;
+  overflow-y: auto;
 }
 .app-stage.chat-stage .stage-content {
   height: 100%;
@@ -3375,12 +3381,27 @@ dd {
 .chat-stage .workbench-topbar {
   padding-inline: var(--chat-gutter);
 }
+@media (max-width: 900px) {
+  .chat-stage .app-sidebar:not(.collapsed) {
+    position: absolute;
+  }
+}
 @media (max-width: 580px) {
   .app-stage.chat-stage {
     --chat-gutter: 10px;
   }
   .app-stage.chat-stage .stage-content {
     padding-bottom: 64px;
+  }
+  .chat-stage .app-sidebar {
+    position: absolute;
+    height: 64px;
+  }
+  .chat-stage.chat-keyboard-open .app-sidebar {
+    display: none;
+  }
+  .app-stage.chat-stage.chat-keyboard-open .stage-content {
+    padding-bottom: 0;
   }
 }
 

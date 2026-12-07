@@ -7,14 +7,24 @@ import { useNotification } from '../../composables/useNotifications.js';
 
 const props = defineProps<{ disabled?: boolean; compact?: boolean }>();
 const emit = defineEmits<{ transcript: [text: string]; busy: [value: boolean] }>();
-const available = ref(false);
-const phase = ref<'idle' | 'permission' | 'recording' | 'transcribing'>('idle');
-const error = ref('');
-useNotification(() => (props.compact ? error.value : ''), `dictation-${useId()}`);
 const secure = globalThis.isSecureContext === true;
 const supported =
   !!globalThis.navigator?.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined';
+const available = ref(false);
+const checking = ref(secure && supported);
+const phase = ref<'idle' | 'permission' | 'recording' | 'transcribing'>('idle');
+const error = ref('');
+useNotification(() => (props.compact ? error.value : ''), `dictation-${useId()}`);
 const canRecord = computed(() => secure && supported && available.value);
+function httpsLink() {
+  const location = globalThis.location;
+  // The local Observatory TLS frontend serves the same dashboard on its default HTTPS port.
+  if (secure || location?.protocol !== 'http:' || location.port !== '8090') return undefined;
+  const url = new URL(location.href);
+  url.protocol = 'https:';
+  url.port = '8443';
+  return url.href;
+}
 const label = computed(() =>
   t(
     phase.value === 'recording'
@@ -31,9 +41,11 @@ const unavailableReason = computed(() =>
     ? t('speech.httpsRequired')
     : !supported
       ? t('speech.unsupported')
-      : !available.value
-        ? t('speech.unavailable')
-        : ''
+      : checking.value
+        ? t('speech.checking')
+        : !available.value
+          ? t('speech.unavailable')
+          : ''
 );
 let recorder: MediaRecorder | undefined;
 let stream: MediaStream | undefined;
@@ -79,7 +91,12 @@ async function toggle(): Promise<void> {
     recorder?.stop();
     return;
   }
-  if (phase.value !== 'idle' || !canRecord.value || props.disabled) return;
+  if (phase.value !== 'idle' || checking.value || props.disabled) return;
+  if (!canRecord.value) {
+    error.value = unavailableReason.value;
+    if (secure && supported) void checkSpeech();
+    return;
+  }
   const current = ++generation;
   phase.value = 'permission';
   error.value = '';
@@ -128,14 +145,23 @@ async function toggle(): Promise<void> {
     }
   }
 }
-onMounted(async () => {
+async function checkSpeech() {
   const current = generation;
+  checking.value = true;
   try {
     const status = await fetchSpeechStatus();
-    if (current === generation) available.value = status.available;
+    if (current === generation) {
+      available.value = status.available;
+      if (available.value) error.value = '';
+    }
   } catch {
-    /* Keep an honest unavailable state without interrupting typing. */
+    if (current === generation) available.value = false;
+  } finally {
+    if (current === generation) checking.value = false;
   }
+}
+onMounted(() => {
+  if (secure && supported) void checkSpeech();
 });
 onUnmounted(() => {
   generation++;
@@ -152,10 +178,25 @@ onUnmounted(() => {
 
 <template>
   <div class="agent-dictation" :class="{ compact }" :title="unavailableReason || label">
+    <a
+      v-if="httpsLink()"
+      class="quiet-button dictation-https"
+      :href="httpsLink()"
+      target="_blank"
+      rel="noopener"
+      :aria-label="t('speech.openHttps')"
+    >
+      <AppIcon v-if="compact" name="microphone" />
+      {{ compact ? 'HTTPS' : t('speech.openHttps') }}
+    </a>
     <button
+      v-else
       class="quiet-button"
       type="button"
-      :disabled="phase !== 'recording' && (disabled || !canRecord || phase !== 'idle')"
+      :disabled="
+        phase !== 'recording' &&
+        (disabled || checking || (!compact && !canRecord) || phase !== 'idle')
+      "
       :aria-pressed="phase === 'recording'"
       :aria-label="unavailableReason ? `${label}: ${unavailableReason}` : label"
       @click="toggle"
@@ -170,7 +211,7 @@ onUnmounted(() => {
       role="status"
       >{{ t('speech.recording') }}</span
     >
-    <small v-else-if="unavailableReason && !compact">{{ unavailableReason }}</small>
+    <small v-else-if="unavailableReason && !compact && !httpsLink()">{{ unavailableReason }}</small>
     <small v-else-if="phase === 'idle' && !compact">{{ t('speech.hint') }}</small>
     <p v-if="error && !compact" role="alert" class="error-text">{{ error }}</p>
   </div>
@@ -194,6 +235,21 @@ onUnmounted(() => {
   padding: 0;
   display: grid;
   place-items: center;
+}
+.dictation-https {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 44px;
+  text-decoration: none;
+}
+.compact .dictation-https {
+  padding-inline: 8px;
+  font-size: 11px;
+}
+.dictation-https .app-icon {
+  width: 15px;
+  height: 15px;
 }
 .compact button[aria-pressed='true'] {
   color: var(--error);

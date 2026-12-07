@@ -80,17 +80,33 @@ const systemOpen = ref(false);
 const taskFocused = computed(() => appRoute.page === 'agent' && appRoute.taskId !== undefined);
 const chatFocused = computed(() => appRoute.page === 'chat');
 const visibleHeight = ref<number>();
-function updateVisibleHeight(): void {
-  visibleHeight.value = window.visualViewport?.height ?? window.innerHeight;
+const visibleTop = ref(0);
+const chatKeyboardOpen = ref(false);
+let viewportFrame = 0;
+function measureViewport(): void {
+  const viewport = window.visualViewport;
+  visibleHeight.value = viewport?.height || window.innerHeight;
+  visibleTop.value = viewport?.offsetTop ?? 0;
+  chatKeyboardOpen.value = viewport?.scale === 1 && visibleHeight.value < window.innerHeight - 80;
+}
+function updateViewport(): void {
+  if (viewportFrame) return;
+  viewportFrame = window.requestAnimationFrame(() => {
+    viewportFrame = 0;
+    measureViewport();
+  });
 }
 onMounted(() => {
-  updateVisibleHeight();
-  window.addEventListener('resize', updateVisibleHeight);
-  window.visualViewport?.addEventListener('resize', updateVisibleHeight);
+  measureViewport();
+  window.addEventListener('resize', updateViewport);
+  window.visualViewport?.addEventListener('resize', updateViewport);
+  window.visualViewport?.addEventListener('scroll', updateViewport);
 });
 onUnmounted(() => {
-  window.removeEventListener('resize', updateVisibleHeight);
-  window.visualViewport?.removeEventListener('resize', updateVisibleHeight);
+  window.cancelAnimationFrame(viewportFrame);
+  window.removeEventListener('resize', updateViewport);
+  window.visualViewport?.removeEventListener('resize', updateViewport);
+  window.visualViewport?.removeEventListener('scroll', updateViewport);
 });
 
 const sidebarMedia = globalThis.matchMedia?.('(max-width: 900px)');
@@ -146,7 +162,10 @@ const mtpHint = computed(() => {
     class="stage"
     :style="
       (taskFocused || chatFocused) && visibleHeight
-        ? { '--conversation-height': `${visibleHeight}px` }
+        ? {
+            '--conversation-height': `${visibleHeight}px`,
+            ...(chatFocused ? { '--chat-viewport-top': `${visibleTop}px` } : {}),
+          }
         : undefined
     "
     :class="{
@@ -155,6 +174,7 @@ const mtpHint = computed(() => {
       'sidebar-collapsed': enabled && sidebarCollapsed,
       'conversation-stage': enabled && taskFocused,
       'chat-stage': enabled && chatFocused,
+      'chat-keyboard-open': enabled && chatFocused && chatKeyboardOpen,
       'studio-stage': enabled && ['studio', 'gallery'].includes(appRoute.page),
     }"
   >

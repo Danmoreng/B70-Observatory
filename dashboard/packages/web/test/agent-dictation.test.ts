@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, expect, it, vi } from 'vitest';
 import AgentDictation from '../src/components/agent/AgentDictation.vue';
+import { notifications } from '../src/composables/useNotifications.js';
 
 const api = vi.hoisted(() => ({
   status: vi.fn(async () => ({ available: true })),
@@ -55,7 +56,7 @@ it('explains why HTTP cannot use the microphone', async () => {
   expect(wrapper.get('button').attributes('disabled')).toBeDefined();
   wrapper.unmount();
 });
-it('keeps the HTTP limitation in an accessible tooltip instead of a permanent composer line', async () => {
+it('explains the HTTP limitation when tapping the compact control', async () => {
   microphone();
   vi.stubGlobal('isSecureContext', false);
   const wrapper = mount(AgentDictation, { props: { compact: true } });
@@ -64,7 +65,35 @@ it('keeps the HTTP limitation in an accessible tooltip instead of a permanent co
   expect(wrapper.get('.agent-dictation').attributes('title')).toContain('requires HTTPS');
   expect(wrapper.get('button').attributes('aria-label')).toContain('requires HTTPS');
   expect(wrapper.find('button svg').exists()).toBe(true);
-  expect(wrapper.get('button').attributes('disabled')).toBeDefined();
+  await wrapper.get('button').trigger('click');
+  expect(notifications.value.some((item) => item.text.includes('requires HTTPS'))).toBe(true);
+  wrapper.unmount();
+});
+it('offers a secure link to the same conversation from the local HTTP dashboard', () => {
+  const getUserMedia = microphone();
+  vi.stubGlobal('isSecureContext', false);
+  vi.stubGlobal('location', new URL('http://192.168.178.20:8090/#/chat'));
+  const wrapper = mount(AgentDictation, { props: { compact: true } });
+  const link = wrapper.get('a');
+  expect(link.attributes('href')).toBe('https://192.168.178.20:8443/#/chat');
+  expect(link.attributes('target')).toBe('_blank');
+  expect(link.text()).toBe('HTTPS');
+  expect(getUserMedia).not.toHaveBeenCalled();
+  wrapper.unmount();
+});
+it('can recover when the first speech status request fails', async () => {
+  const getUserMedia = microphone();
+  api.status.mockRejectedValueOnce(new Error('offline'));
+  const wrapper = mount(AgentDictation, { props: { compact: true } });
+  await flushPromises();
+  expect(wrapper.get('button').attributes('aria-label')).toContain('recognition is unavailable');
+  await wrapper.get('button').trigger('click');
+  await flushPromises();
+  expect(wrapper.get('button').attributes('aria-label')).toBe('Dictate');
+  expect(getUserMedia).not.toHaveBeenCalled();
+  await wrapper.get('button').trigger('click');
+  await flushPromises();
+  expect(getUserMedia).toHaveBeenCalledTimes(1);
   wrapper.unmount();
 });
 it('records only after a tap and emits editable text after stopping', async () => {
