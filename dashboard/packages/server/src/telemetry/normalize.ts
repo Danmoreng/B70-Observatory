@@ -25,8 +25,9 @@ import type { ParsedPrometheus } from './prometheus.js';
  *   prefill work (the same quantity a cache-cold benchmark measures), and it
  *   stays finite when prefix caching shrinks the prefill. No prefill finished
  *   in the window ⇒ no prefill rate (a gap, not 0 tok/s);
- * - the decode rate stays real-time: `generation_tokens_total` advances per
- *   emitted token, so Δ/Δwall is a true output rate;
+ * - the decode rate uses a counter that advances per emitted token, so
+ *   Δ/Δwall is a true output rate. Native xe-serve exposes a separate live
+ *   counter since its normal generation counter is credited at completion;
  * - the prefix-cache counters (`prefix_cache_queries_total`,
  *   `prefix_cache_hits_total`) are not throughput counters: vLLM credits a
  *   request's entire prompt length (queries) and its cached prefix (hits) in
@@ -88,6 +89,7 @@ const XE_SERVE_METRICS = {
   requestsWaiting: 'xe_serve_num_requests_waiting',
   promptTokens: 'xe_serve_prompt_tokens_total',
   generationTokens: 'xe_serve_generation_tokens_total',
+  liveGenerationTokens: 'xe_serve_live_generation_tokens_total',
   prefillKvComputedSum: 'xe_serve_prefill_tokens_total',
   prefillTimeSum: 'xe_serve_prefill_seconds_total',
   prefixCacheQueries: 'xe_serve_prompt_tokens_total',
@@ -193,7 +195,7 @@ export function deriveTelemetry(
   state.lastSuccessAtMs = nowMs;
 
   const nativeXeServe = parsed.has(XE_SERVE_METRICS.requestsRunning);
-  const metric = (name: keyof typeof XE_SERVE_METRICS) =>
+  const metric = (name: keyof typeof XE_SERVE_METRICS & keyof typeof VLLM_METRICS) =>
     finiteNumber(sumOf(parsed, (nativeXeServe ? XE_SERVE_METRICS : VLLM_METRICS)[name]));
   const running = metric('requestsRunning');
   const waiting = metric('requestsWaiting');
@@ -232,14 +234,14 @@ export function deriveTelemetry(
     prefillTimeWindow.perSecond > 0
       ? prefillComputedWindow.perSecond / prefillTimeWindow.perSecond
       : undefined;
-  // XE Serve credits its generation counter at request completion. Per-task SSE timings provide decode speed.
+  const liveGenerationMetric = nativeXeServe
+    ? XE_SERVE_METRICS.liveGenerationTokens
+    : VLLM_METRICS.generationTokens;
+  const liveGenerationTokens = nativeXeServe
+    ? finiteNumber(sumOf(parsed, liveGenerationMetric))
+    : generationTokens;
   const generationRate = finiteNumber(
-    counterRate(
-      VLLM_METRICS.generationTokens,
-      nativeXeServe ? undefined : generationTokens,
-      nowMs,
-      state
-    ).perSecond
+    counterRate(liveGenerationMetric, liveGenerationTokens, nowMs, state).perSecond
   );
   // Average decode throughput per concurrent request: the aggregate real-
   // time rate divided by the number of running requests. Undefined while no

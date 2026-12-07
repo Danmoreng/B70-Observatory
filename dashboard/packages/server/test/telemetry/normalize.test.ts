@@ -42,9 +42,9 @@ function deriveAt(fixture: TelemetryFixtureValues, nowMs: number, state?: Teleme
 }
 
 describe('deriveTelemetry', () => {
-  it('reads native XE Serve slots and keeps completion-credited output out of the live rate', () => {
+  it('reads native XE Serve slots and derives decode rates only from live output', () => {
     const state = createTelemetryState();
-    const scrape = (generated: number) =>
+    const scrape = (generated: number, liveGenerated?: number) =>
       parsePrometheus(
         [
           'xe_serve_num_requests_running 2',
@@ -54,6 +54,9 @@ describe('deriveTelemetry', () => {
           'xe_serve_spec_drafted_tokens_total 60',
           'xe_serve_spec_accepted_tokens_total 45',
           `xe_serve_generation_tokens_total ${generated}`,
+          liveGenerated === undefined
+            ? ''
+            : `xe_serve_live_generation_tokens_total ${liveGenerated}`,
         ].join('\n')
       );
     deriveTelemetry(scrape(80), T0, state);
@@ -62,6 +65,20 @@ describe('deriveTelemetry', () => {
     expect(result.tokens).toEqual({ promptTokens: 400, generationTokens: 120 });
     expect(result.prefixCache?.hitRate).toBe(0.25);
     expect(result.mtp?.acceptanceRate).toBe(0.75);
+
+    const firstLive = deriveTelemetry(scrape(120, 148), T1 + 1_000, state);
+    expect(firstLive.tokens?.generationTokensPerSecond).toBeUndefined();
+
+    const decoding = deriveTelemetry(scrape(120, 218), T1 + 2_000, state);
+    expect(decoding.tokens).toMatchObject({
+      generationTokens: 120,
+      generationTokensPerSecond: 70,
+      generationTokensPerSecondPerRequest: 35,
+    });
+
+    const reset = deriveTelemetry(scrape(0, 3), T1 + 3_000, state);
+    expect(reset.tokens?.generationTokensPerSecond).toBeUndefined();
+    expect(reset.tokens?.generationTokensPerSecondPerRequest).toBeUndefined();
   });
 
   it('normalizes a complete scrape into all payload sections', () => {

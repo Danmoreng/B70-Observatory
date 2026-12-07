@@ -1177,9 +1177,10 @@ export const VllmTelemetryTokensSchema = z
      */
     promptTokensPerSecond: nonNegativeRate.optional(),
     /**
-     * Decode throughput in real time: delta of `vllm:generation_tokens_total`
-     * per wall-clock second (the counter advances per emitted token). Absent
-     * on first sighting or after a reset.
+     * Decode throughput in real time: emitted tokens per wall-clock second.
+     * Uses `vllm:generation_tokens_total` or the xe-serve live generation
+     * counter. Absent if the counter is unavailable, on first sighting or
+     * after a reset.
      */
     generationTokensPerSecond: nonNegativeRate.optional(),
     /**
