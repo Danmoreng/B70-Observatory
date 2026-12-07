@@ -5,9 +5,12 @@ import { createHash } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ImageJobs } from '../../src/engine/image-jobs.js';
 import { GpuScheduler } from '../../src/engine/gpu-scheduler.js';
-import { comfyFixture, PREVIEW } from './image-fixture.js';
+import { comfyFixture, png, PREVIEW } from './image-fixture.js';
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 function time() {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-11-15T11:00:00+01:00'));
@@ -18,6 +21,117 @@ const input = {
   sizeId: 'landscape-quick',
   seed: 5,
 };
+
+it('distinguishes GPU switches from queueing and estimates remaining time from completed jobs', async () => {
+  time();
+  const root = await mkdtemp(join(tmpdir(), 'b70-image-eta-'));
+  const fake = comfyFixture();
+  let restore!: () => void;
+  const restoreGate = new Promise<void>((resolve) => {
+    restore = resolve;
+  });
+  let switchToImage!: () => void;
+  const switchGate = new Promise<void>((resolve) => {
+    switchToImage = resolve;
+  });
+  let switchCount = 0;
+  const advance = (seconds: number) => vi.setSystemTime(Date.now() + seconds * 1000);
+  const gpu = new GpuScheduler({
+    image: async () => {
+      if (++switchCount === 2) await switchGate;
+      advance(10);
+    },
+    text: async () => {
+      if (switchCount === 2) await restoreGate;
+      advance(50);
+    },
+  });
+  vi.spyOn(fake.engine, 'render').mockImplementation(async (task) => {
+    task.progress('Encoding prompt');
+    advance(120);
+    return { original: png(1536, 1024), preview: PREVIEW };
+  });
+  const jobs = new ImageJobs(root, gpu, fake.engine);
+  try {
+    const saved = await jobs.submit(input);
+    await vi.waitFor(() => expect(jobs.get(saved.id).status).toBe('completed'));
+    const release = await gpu.acquireText();
+    const queued = await jobs.submit({ ...input, key: 'b'.repeat(64) });
+    expect(jobs.get(queued.id)).toMatchObject({ phase: 'Waiting for running text turns' });
+    expect(jobs.get(queued.id).remainingSeconds).toBeUndefined();
+    release();
+    expect(jobs.get(queued.id)).toMatchObject({
+      phase: 'Switching to image engine',
+      remainingSeconds: 180,
+    });
+    switchToImage();
+    await vi.waitFor(() =>
+      expect(jobs.get(queued.id)).toMatchObject({
+        phase: 'Restoring text engine',
+        remainingSeconds: 50,
+      })
+    );
+    advance(12);
+    expect(jobs.get(queued.id).remainingSeconds).toBe(40);
+    restore();
+    await vi.waitFor(() => expect(jobs.get(queued.id).status).toBe('completed'));
+    expect(jobs.get(queued.id).remainingSeconds).toBeUndefined();
+  } finally {
+    switchToImage();
+    restore();
+    await jobs.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it('only counts ComfyUI sampler progress as generation steps', async () => {
+  const fake = comfyFixture();
+  fake.state.finished = false;
+  let socket!: EventTarget;
+  vi.stubGlobal(
+    'WebSocket',
+    class extends EventTarget {
+      constructor() {
+        super();
+        socket = this;
+      }
+      close() {}
+    }
+  );
+  const progress = vi.fn();
+  const rendering = fake.engine.render(
+    {
+      id: 'a'.repeat(32),
+      input: { ...input, sizeId: 'landscape-quick' },
+      seed: 5,
+      submitted: false,
+      submittedAs: () => undefined,
+      progress,
+    },
+    AbortSignal.timeout(6000)
+  );
+  try {
+    await vi.waitFor(() => expect(fake.state.submissions).toBe(1));
+    const event = (type: string, data: object) =>
+      socket.dispatchEvent(
+        new MessageEvent('message', {
+          data: JSON.stringify({
+            type,
+            data: { prompt_id: 'prompt-1', ...data },
+          }),
+        })
+      );
+    event('executing', { node: '4' });
+    event('progress', { node: '4', value: 1, max: 2 });
+    expect(progress).toHaveBeenLastCalledWith('Encoding prompt', undefined, undefined);
+    event('executing', { node: '7' });
+    event('progress', { node: '7', value: 2, max: 6 });
+    expect(progress).toHaveBeenLastCalledWith('Generating image', 2, 6);
+  } finally {
+    fake.state.finished = true;
+    await rendering;
+  }
+});
 
 it('atomically persists a replay-safe image batch, serially renders it with one swap and retains a deletion tombstone', async () => {
   time();

@@ -1,5 +1,5 @@
 import { createModels, createProvider } from '@earendil-works/pi-ai/models';
-import type { Model } from '@earendil-works/pi-ai';
+import type { Context, Model } from '@earendil-works/pi-ai';
 import { openAICompletionsApi } from '@earendil-works/pi-ai/api/openai-completions.lazy';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -17,6 +17,45 @@ import { createInferenceTransport } from '../gateway/inference-transport.js';
 // One pool for the runner process, with the same lifetime as the native fetch pool.
 const modelTransport = createInferenceTransport(ENGINE_RECOVERY_MS, ENGINE_RECOVERY_MS);
 const imageQueueTransport = createInferenceTransport(45 * 60_000, 45 * 60_000);
+
+/** Keep a working set of recent pixels within XE Serve's image and gateway body limits.
+ * The durable transcript is untouched, and older generated images can be reopened.
+ */
+export function withRecentChatImages<T extends Context>(context: T): T {
+  const messages = context.messages.slice();
+  let imagesLeft = 32;
+  let bytesLeft = 8 * 1024 * 1024;
+  let changed = false;
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const message = messages[index];
+    if (
+      !message ||
+      (message.role !== 'user' && message.role !== 'toolResult') ||
+      typeof message.content === 'string'
+    )
+      continue;
+    const content = [...message.content]
+      .reverse()
+      .filter((part) => {
+        if (part.type !== 'image') return true;
+        if (imagesLeft === 0 || part.data.length > bytesLeft) return false;
+        imagesLeft--;
+        bytesLeft -= part.data.length;
+        return true;
+      })
+      .reverse();
+    if (content.length !== message.content.length) {
+      changed = true;
+      messages[index] = {
+        ...message,
+        content: content.length
+          ? content
+          : [{ type: 'text', text: '[Earlier image in chat history]' }],
+      };
+    }
+  }
+  return changed ? { ...context, messages } : context;
+}
 
 const Profile = z.object({
   providers: z.record(
@@ -42,7 +81,8 @@ const Profile = z.object({
 });
 export async function createLocalModels(
   config: RunnerConfig,
-  onTelemetry?: (sample: InferenceRequestTelemetry) => void
+  onTelemetry?: (sample: InferenceRequestTelemetry) => void,
+  workspaceChat = false
 ) {
   const profile = Profile.parse(
     JSON.parse(await readFile(join(config.profileRoot, 'models.json'), 'utf8'))
@@ -110,15 +150,27 @@ export async function createLocalModels(
       models: [model],
       api: {
         stream: (model, context, options) =>
-          recovery((attempt) => api.stream(model, context, attempt), {
-            ...options,
-            fetch: observedFetch,
-          }),
+          recovery(
+            (attempt) =>
+              api.stream(model, workspaceChat ? withRecentChatImages(context) : context, attempt),
+            {
+              ...options,
+              fetch: observedFetch,
+            }
+          ),
         streamSimple: (model, context, options) =>
-          recovery((attempt) => api.streamSimple(model, context, attempt), {
-            ...options,
-            fetch: observedFetch,
-          }),
+          recovery(
+            (attempt) =>
+              api.streamSimple(
+                model,
+                workspaceChat ? withRecentChatImages(context) : context,
+                attempt
+              ),
+            {
+              ...options,
+              fetch: observedFetch,
+            }
+          ),
       },
       auth: {
         apiKey: {

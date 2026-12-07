@@ -24,6 +24,7 @@ import { buildApp } from '../../src/app.js';
 import { loadServerConfig } from '../../src/config.js';
 import { comfyFixture, png } from '../engine/image-fixture.js';
 import { validateAgentImage } from '@observatory/runner';
+import { ChatImageProgressSchema, IMAGE_PROGRESS_PREFIX } from '@observatory/contracts';
 
 afterEach(() => vi.useRealTimers());
 
@@ -31,6 +32,13 @@ it('renders a chat image through the gateway and saves it without a workspace', 
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-11-15T11:00:00+01:00'));
   const prompt = 'A dog snowboarding in fresh powder';
+  const phases = [
+    { status: 'running', phase: 'Encoding prompt', remainingSeconds: 180 },
+    { status: 'running', phase: 'Generating image', step: 2, steps: 6, remainingSeconds: 90 },
+    { status: 'generated', phase: 'Restoring text engine', remainingSeconds: 60 },
+    { status: 'completed', phase: 'Completed' },
+  ];
+  let poll = 0;
   const gateway = vi.fn<typeof fetch>(async (url, init) => {
     const path = new URL(String(url)).pathname;
     if (init?.method === 'POST') {
@@ -41,13 +49,13 @@ it('renders a chat image through the gateway and saves it without a workspace', 
     if (path.endsWith('/original')) return new Response(png(1536, 1024));
     return Response.json({
       id: path.split('/').at(-1),
-      status: 'completed',
-      phase: 'complete',
+      ...phases[poll++],
       seed: 1,
       sizeId: 'landscape-quick',
     });
   });
-  const save = vi.fn<(data: Buffer, label: string) => void>();
+  const imageId = randomUUID();
+  const save = vi.fn((_data: Buffer, _label: string) => ({ id: imageId }));
   const [tool] = imageTools(
     {
       runId: randomUUID(),
@@ -59,10 +67,11 @@ it('renders a chat image through the gateway and saves it without a workspace', 
     gateway
   );
   expect(tool!.parameters).not.toHaveProperty('properties.directory');
+  const output: string[] = [];
   const api = {
     taskId: randomUUID(),
     commit: async () => undefined,
-    output() {},
+    output: (text: string) => output.push(text),
   } as unknown as ToolExecutionApi;
   await expect(
     tool!.execute({ prompt, directory: 'public' }, api, BACKGROUND_CONTEXT)
@@ -74,9 +83,17 @@ it('renders a chat image through the gateway and saves it without a workspace', 
     BACKGROUND_CONTEXT
   );
   expect(result).toMatchObject({
-    output: [{ type: 'text', text: expect.stringContaining('Displayed in chat') }],
+    output: [
+      { type: 'text', text: expect.stringContaining(imageId) },
+      { type: 'image', mimeType: 'image/webp', data: expect.any(String) },
+    ],
   });
   expect(save).toHaveBeenCalledTimes(1);
+  expect(
+    output.map((line) =>
+      ChatImageProgressSchema.parse(JSON.parse(line.slice(IMAGE_PROGRESS_PREFIX.length)))
+    )
+  ).toMatchObject(phases);
   const [data, label] = save.mock.calls[0]!;
   expect(label).toBe(prompt);
   expect(validateAgentImage('image/webp', data)).toMatchObject({

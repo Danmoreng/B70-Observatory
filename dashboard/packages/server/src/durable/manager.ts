@@ -635,7 +635,12 @@ export class DurableAgentManager {
       else if (message.role === 'toolResult') {
         const key = id('tool:' + message.toolCallId);
         const old = this.state.timeline.find((item) => item.id === key);
-        const images = this.images(message.toolCallId, message.content);
+        // The workspace chat saves the full display image in the image tool.
+        // Model previews and images reopened from chat history are context only.
+        const chatPreview =
+          this.options.workspaceChat &&
+          (message.toolName === 'generate_image' || message.toolName === 'view_chat_image');
+        const images = chatPreview ? [] : this.images(message.toolCallId, message.content);
         this.upsert({
           ...old,
           id: key,

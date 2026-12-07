@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { createHash } from 'node:crypto';
+import { ImageJobProgressSchema } from '@observatory/contracts';
 
 export const IMAGE_SIZES = {
   'landscape-quick': { width: 1536, height: 1024, ratio: '3:2', preset: '1.5 MP' },
@@ -41,12 +42,7 @@ export const ImageBatchSchema = z
   );
 export const imageBatchFingerprint = (batch: z.infer<typeof ImageBatchSchema>) =>
   createHash('sha256').update(JSON.stringify(batch)).digest('hex');
-export const ImageStatusSchema = z.object({
-  id: z.string().regex(/^[a-f0-9]{32}$/),
-  status: z.enum(['queued', 'running', 'generated', 'completed', 'failed', 'cancelled']),
-  phase: z.string().max(256),
-  step: z.number().int().nonnegative().optional(),
-  steps: z.number().int().nonnegative().optional(),
+export const ImageStatusSchema = ImageJobProgressSchema.extend({
   seed: z.number().int().nonnegative(),
   sizeId: ImageInputSchema.shape.sizeId,
   error: z.string().max(1000).optional(),

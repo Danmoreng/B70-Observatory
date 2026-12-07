@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
+import { ChatImageProgressSchema, IMAGE_PROGRESS_PREFIX } from '@observatory/contracts';
 import type {
   AgentInputImage,
   AgentRunSnapshot,
@@ -26,6 +27,7 @@ import AgentDictation from './agent/AgentDictation.vue';
 import AgentImageAttachments from './agent/AgentImageAttachments.vue';
 import AgentImagePicker from './agent/AgentImagePicker.vue';
 import AppIcon from './AppIcon.vue';
+import ChatImageProgress from './ChatImageProgress.vue';
 import MarkdownText from './MarkdownText.vue';
 
 const sessions = shallowRef<DurableTaskSummary[]>([]);
@@ -60,14 +62,32 @@ const archived = computed(
 );
 const run = computed(() => task.value?.latestRun);
 const active = computed(() => ['queued', 'starting', 'running'].includes(run.value?.status ?? ''));
-const generatingImage = computed(
-  () =>
-    snapshot.value?.runId === run.value?.id &&
-    snapshot.value?.timeline.some(
-      (item) =>
-        item.toolName === 'generate_image' && (item.state === 'queued' || item.state === 'running')
-    )
-);
+const activeImageTool = computed(() => {
+  const snapshotForRun = snapshot.value;
+  if (!snapshotForRun || snapshotForRun.runId !== run.value?.id) return;
+  const images = snapshotForRun.timeline.filter((item) => item.toolName === 'generate_image');
+  return (
+    images.find((item) => item.state === 'running') ??
+    images.find((item) => item.state === 'queued')
+  );
+});
+const imageProgress = computed(() => {
+  const output = activeImageTool.value?.outputText;
+  if (!output) return;
+  const line = output
+    .split('\n')
+    .reverse()
+    .find((part) => part.startsWith(IMAGE_PROGRESS_PREFIX));
+  if (!line) return;
+  try {
+    const parsed = ChatImageProgressSchema.safeParse(
+      JSON.parse(line.slice(IMAGE_PROGRESS_PREFIX.length))
+    );
+    if (parsed.success) return parsed.data;
+  } catch {
+    // Older runs have plain text output.
+  }
+});
 const canSend = computed(
   () =>
     (!!draft.value.trim() || inputImages.value.length > 0) &&
@@ -228,6 +248,10 @@ watch(streamingText, () => {
   if (atBottom()) void scrollToEnd();
 });
 
+watch([activeImageTool, imageProgress], () => {
+  if (followingLatest) void scrollToEnd();
+});
+
 watch(composerElement, (element, _, onCleanup) => {
   if (!element || typeof ResizeObserver === 'undefined') return;
   const observer = new ResizeObserver(() => {
@@ -311,6 +335,12 @@ onMounted(() => {
       const current = snapshot.value;
       if (current && current.runId === event.runId)
         snapshot.value = reduceAgentSnapshot(current, event);
+      if (
+        event.operation === 'state' &&
+        event.state.status === 'running' &&
+        run.value?.status !== 'running'
+      )
+        void refreshConversation();
       if (
         event.operation === 'state' &&
         ['settled', 'failed', 'cancelled', 'paused'].includes(event.state.status)
@@ -442,14 +472,9 @@ onUnmounted(() => {
           <span class="sr-only">{{ t('chat.agent') }}</span>
           <MarkdownText :text="streamingText" />
         </div>
-        <p v-if="active" class="chat-progress" role="status">
-          {{
-            run?.status === 'queued'
-              ? t('chat.queued')
-              : generatingImage
-                ? t('chat.generatingImage')
-                : t('chat.replying')
-          }}
+        <ChatImageProgress v-if="active && activeImageTool" :progress="imageProgress" />
+        <p v-else-if="active" class="chat-progress" role="status">
+          {{ run?.status === 'queued' ? t('chat.queued') : t('chat.replying') }}
         </p>
         <p
           v-else-if="run && ['failed', 'interrupted', 'cancelled'].includes(run.status)"

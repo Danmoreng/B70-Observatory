@@ -7,10 +7,30 @@ import { newTempDb } from '../helpers.js';
 import { buildApp } from '../../src/app.js';
 import { loadServerConfig } from '../../src/config.js';
 import { RequestRepository } from '../../src/db/index.js';
-import { createLocalModels } from '../../src/durable/model.js';
+import { createLocalModels, withRecentChatImages } from '../../src/durable/model.js';
 import type { RunnerConfig } from '../../src/runner/config.js';
 import { createInferenceRelay } from '../../src/runner/inference-relay.js';
 import { request } from 'node:http';
+
+it('preserves the latest generated pixels and text when a persistent chat exceeds the vision window', () => {
+  const messages = Array.from({ length: 34 }, (_, index) => ({
+    role: 'toolResult' as const,
+    toolCallId: String(index),
+    toolName: 'generate_image',
+    content: [
+      { type: 'text' as const, text: `Image ${index}` },
+      { type: 'image' as const, mimeType: 'image/webp', data: String(index) },
+    ],
+    isError: false,
+    timestamp: index,
+  }));
+  const result = withRecentChatImages({ messages });
+  expect(result.messages).toHaveLength(34);
+  expect(result.messages[0]?.content).toEqual([{ type: 'text', text: 'Image 0' }]);
+  expect(result.messages[1]?.content).toEqual([{ type: 'text', text: 'Image 1' }]);
+  expect(result.messages[33]?.content[1]).toMatchObject({ type: 'image', data: '33' });
+  expect(messages[0]?.content).toHaveLength(2);
+});
 
 it('routes Durable and RPC through the real gateway with matching central and per-run request IDs', async () => {
   const root = await mkdtemp(join(tmpdir(), 'b70-gateway-model-'));

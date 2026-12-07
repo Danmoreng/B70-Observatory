@@ -109,6 +109,16 @@ describe('durable agent task store', () => {
     expect(older.items[0]).toMatchObject({ images: [generated], inputImages: [upload] });
     expect(older.items[1]?.images).toBeUndefined();
     expect(store.getRunImage(first.runId, generated.id).data).toEqual(pngBuffer(20, 16));
+    expect(store.getChatGeneratedImage(first.taskId).id).toBe(generated.id);
+    expect(store.getChatGeneratedImage(first.taskId, 1, generated.id).id).toBe(generated.id);
+    expect(() => store.getChatGeneratedImage(first.taskId, 1, upload.id)).toThrow('not found');
+    const anotherChat = store.acceptRun(
+      { task: 'Different conversation', purpose: 'chat' },
+      options
+    );
+    expect(() => store.getChatGeneratedImage(anotherChat.taskId, 1, generated.id)).toThrow(
+      'not found'
+    );
   });
 
   it('links tasks queued by a chat to their conversation while keeping them on the task list', () => {

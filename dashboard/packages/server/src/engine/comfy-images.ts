@@ -115,6 +115,7 @@ export class ComfyImages {
     let socket: WebSocket | undefined;
     let progressActive = true;
     let livePhase = '',
+      liveNode: string | undefined,
       liveStep: number | undefined,
       liveSteps: number | undefined;
     try {
@@ -133,6 +134,7 @@ export class ComfyImages {
           const data = message.data;
           if (!data || data.prompt_id !== promptId) return;
           if (message.type === 'executing' && data.node) {
+            liveNode = data.node;
             livePhase =
               (
                 {
@@ -150,6 +152,7 @@ export class ComfyImages {
             liveSteps = undefined;
           } else if (
             message.type === 'progress' &&
+            (data.node ?? liveNode ?? '7') === '7' &&
             Number.isInteger(data.value) &&
             Number.isInteger(data.max) &&
             data.value! >= 0 &&

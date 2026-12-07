@@ -26,10 +26,21 @@ interface RecordJob {
   promptId?: string;
   artifact?: boolean;
   bytes?: number;
+  switchingAt?: number;
   startedAt?: number;
   generatedAt?: number;
+  restoringAt?: number;
   finishedAt?: number;
 }
+
+function median(values: number[]) {
+  const sorted = values.sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  const value = sorted[middle];
+  if (value === undefined) return 0;
+  return sorted.length % 2 ? value : (sorted[middle - 1]! + value) / 2;
+}
+
 export class ImageJobs {
   private readonly db: DatabaseSync;
   private readonly owner: DatabaseSync;
@@ -96,7 +107,62 @@ export class ImageJobs {
       );
   }
   get(id: string) {
-    return ImageStatusSchema.parse(this.record(id).state);
+    return this.status(this.record(id));
+  }
+  private status(job: RecordJob): ImageStatus {
+    const remainingSeconds = this.remainingSeconds(job);
+    return ImageStatusSchema.parse({
+      ...job.state,
+      ...(remainingSeconds === undefined ? {} : { remainingSeconds }),
+    });
+  }
+  private remainingSeconds(job: RecordJob): number | undefined {
+    if (['completed', 'failed', 'cancelled'].includes(job.state.status)) return;
+    const restoring = job.state.phase === 'Restoring text engine';
+    const since = restoring ? job.restoringAt : (job.startedAt ?? job.switchingAt);
+    if (since === undefined || (job.batch && !restoring)) return;
+    const rows = this.db
+      .prepare(
+        `
+      SELECT created,value FROM image_jobs
+        WHERE json_extract(value,'$.state.status')='completed'
+          AND json_extract(value,'$.batch') IS NULL
+          AND json_extract(value,'$.startedAt') IS NOT NULL
+          AND json_extract(value,'$.generatedAt') IS NOT NULL
+          AND json_extract(value,'$.finishedAt') IS NOT NULL
+        ORDER BY (json_extract(value,'$.input.sizeId')=?) DESC, created DESC LIMIT 9
+    `
+      )
+      .all(job.input.sizeId) as { created: string; value: string }[];
+    if (!rows.length) return;
+    const samples = rows.map(({ created, value }) => {
+      const sample = JSON.parse(value) as Required<
+        Pick<RecordJob, 'startedAt' | 'generatedAt' | 'finishedAt'>
+      > &
+        RecordJob;
+      return {
+        switch: sample.startedAt - (sample.switchingAt ?? Date.parse(created)),
+        render: sample.generatedAt - sample.startedAt,
+        restore: sample.finishedAt - (sample.restoringAt ?? sample.generatedAt),
+      };
+    });
+    const elapsed = Date.now() - since;
+    const restore = median(samples.map((sample) => sample.restore));
+    const render = median(samples.map((sample) => sample.render));
+    const budget = restoring
+      ? restore
+      : job.startedAt
+        ? render
+        : median(samples.map((sample) => sample.switch));
+    if (elapsed >= budget && (restoring || job.startedAt)) return;
+    const left =
+      Math.max(0, budget - elapsed) +
+      (restoring ? 0 : restore) +
+      (!restoring && !job.startedAt ? render : 0);
+    // Report approximate ten-second intervals to avoid false precision.
+    return left > 0 && left <= 35 * 60_000
+      ? Math.max(1, Math.round(left / 10_000)) * 10
+      : undefined;
   }
   metrics(): ImageJobMetric[] {
     const rows = this.db
@@ -190,11 +256,17 @@ export class ImageJobs {
     this.launch(job);
     return job.state;
   }
-  batch(id: string) {
+  batch(id: string, includeProgress = false) {
     const row = this.db.prepare('SELECT fingerprint FROM image_batches WHERE id=?').get(id) as
       { fingerprint: string } | undefined;
     if (!row) throw Object.assign(new Error('Image batch not found.'), { statusCode: 404 });
-    return row;
+    if (!includeProgress) return row;
+    const jobs = this.db
+      .prepare(
+        "SELECT value FROM image_jobs WHERE json_extract(value,'$.batch')=? ORDER BY created"
+      )
+      .all(id) as { value: string }[];
+    return { ...row, jobs: jobs.map(({ value }) => this.status(JSON.parse(value) as RecordJob)) };
   }
   async submitBatch(raw: unknown): Promise<ImageStatus[]> {
     const batch = ImageBatchSchema.parse(raw),
@@ -309,7 +381,7 @@ export class ImageJobs {
               throw new Error('Queued image work stopped at the daily cutoff.');
             job.state.status = 'running';
             job.startedAt ??= Date.now();
-            progress('Generating image');
+            progress('Starting ComfyUI job');
             const result = await this.comfy.render(
               {
                 id,
@@ -366,13 +438,21 @@ export class ImageJobs {
           }
           job.state.status = 'generated';
           job.generatedAt ??= Date.now();
-          progress(
-            job.batch ? 'Waiting for image batch and text restoration' : 'Restoring text engine'
-          );
+          if (job.batch) progress('Waiting for image batch and text restoration');
+          else this.save(job);
         },
         signal,
         job.artifact === true,
-        job.batch
+        job.batch,
+        (target) => {
+          if (target === 'image') {
+            job.switchingAt = Date.now();
+            progress('Switching to image engine');
+          } else {
+            job.restoringAt = Date.now();
+            progress('Restoring text engine');
+          }
+        }
       )
       .then(
         () => {

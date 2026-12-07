@@ -2503,6 +2503,24 @@ export class AgentTaskStore {
     return { ...this.imageFromRow(row), data: buffer };
   }
 
+  getChatGeneratedImage(taskId: string, index = 1, imageId?: string) {
+    if (!this.isChat(taskId)) throw new TaskStoreError('not_found', 'Chat not found.');
+    const row = this.database
+      .prepare(
+        `
+      SELECT i.id,i.run_id FROM agent_images i
+        WHERE i.task_id=? AND (? IS NULL OR i.id=?) AND NOT EXISTS (
+          SELECT 1 FROM agent_input_images a WHERE a.run_id=i.run_id AND a.image_id=i.id
+        )
+        ORDER BY i.rowid DESC LIMIT 1 OFFSET ?
+    `
+      )
+      .get(taskId, imageId ?? null, imageId ?? null, imageId ? 0 : index - 1) as
+      { id: string; run_id: string } | undefined;
+    if (!row) throw new TaskStoreError('not_found', 'Generated image not found in this chat.');
+    return this.getRunImage(row.run_id, row.id);
+  }
+
   private imageFromRow(row: Omit<ImageRow, 'data'>): AgentTimelineImage {
     return AgentTimelineImageSchema.parse({
       id: String(row.id),

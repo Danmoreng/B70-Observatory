@@ -13,11 +13,14 @@ export function registerImageRoutes(app: FastifyInstance, jobs: ImageJobs, modes
     jobs.cancelBatch(parsed.data);
     return { accepted: true };
   });
-  app.get('/v1/image-batches/:id', async (request, reply) => {
-    const parsed = z.object({ id: z.string().regex(/^[a-f0-9]{64}$/) }).safeParse(request.params);
-    if (!parsed.success) return reply.code(400).send({ error: 'Invalid image batch ID.' });
-    return jobs.batch(parsed.data.id);
-  });
+  app.get<{ Querystring: { progress?: string } }>(
+    '/v1/image-batches/:id',
+    async (request, reply) => {
+      const parsed = z.object({ id: z.string().regex(/^[a-f0-9]{64}$/) }).safeParse(request.params);
+      if (!parsed.success) return reply.code(400).send({ error: 'Invalid image batch ID.' });
+      return jobs.batch(parsed.data.id, request.query.progress === '1');
+    }
+  );
   app.post('/v1/image-batches', { bodyLimit: 1024 * 1024 }, async (request, reply) => {
     if (modes && !modes.allowsAgentImages())
       return reply.code(409).send({ error: 'Agent image tools require Hybrid mode.' });

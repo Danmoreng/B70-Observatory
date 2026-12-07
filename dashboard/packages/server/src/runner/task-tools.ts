@@ -4,6 +4,7 @@ import { int, obj, opt, str } from '@earendil-works/pi-schema';
 import type { AgentRunSnapshot, StartAgentRunRequest } from '@observatory/contracts';
 import type { MemoryStore } from '../memory/store.js';
 import type { AgentTaskStore } from './task-store.js';
+import { createImagePreview } from '../durable/image-assets.js';
 
 /** Project IDs are resolved and validated by the runner before admitting any work. */
 export function taskCreationTools(binding: {
@@ -86,7 +87,9 @@ export function workspaceChatTools(binding: {
   tasks: AgentTaskStore;
   memory?: MemoryStore;
   currentMessage: string;
+  taskId: string;
   runId: string;
+  vision: boolean;
   status: () => unknown;
 }): ToolRegistration[] {
   const { tasks, memory } = binding;
@@ -185,6 +188,35 @@ export function workspaceChatTools(binding: {
         return toolData(binding.status());
       },
     }),
+    ...(binding.vision
+      ? [
+          defineTool({
+            name: 'view_chat_image',
+            description:
+              'Look at an actual generated image saved in this conversation. With no arguments this opens the newest image. Use index 2 for the previous one, or an exact imageId returned by generate_image. Use this when discussing a previously generated image whose pixels are not in your current context.',
+            parameters: obj({
+              index: opt(int({ minimum: 1, maximum: 1000 })),
+              imageId: opt(str({ minLength: 36, maxLength: 36 })),
+            }),
+            replay: 'safe',
+            executionMode: 'sequential',
+            async execute({ index, imageId }) {
+              const image = tasks.getChatGeneratedImage(binding.taskId, index, imageId);
+              const preview = await createImagePreview(image.data);
+              return {
+                output: [
+                  { type: 'text' as const, text: JSON.stringify({ imageId: image.id }) },
+                  {
+                    type: 'image' as const,
+                    mimeType: 'image/webp',
+                    data: preview.data.toString('base64'),
+                  },
+                ],
+              };
+            },
+          }),
+        ]
+      : []),
     ...(memory
       ? [
           defineTool({

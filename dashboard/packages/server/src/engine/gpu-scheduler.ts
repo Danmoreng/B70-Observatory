@@ -23,6 +23,7 @@ interface ImageWaiter {
   batch?: string;
   target: 'image' | 'text';
   restoreOnly: boolean;
+  onSwap?: (target: 'image' | 'text') => void;
   action: () => Promise<unknown>;
   resolve: (value: unknown) => void;
   reject: (error: unknown) => void;
@@ -136,16 +137,18 @@ export class GpuScheduler {
     action: () => Promise<T>,
     signal?: AbortSignal,
     restoreOnly = false,
-    batch?: string
+    batch?: string,
+    onSwap?: (target: 'image' | 'text') => void
   ): Promise<T> {
-    return this.enqueue('image', action, signal, restoreOnly, batch);
+    return this.enqueue('image', action, signal, restoreOnly, batch, onSwap);
   }
   private enqueue<T>(
     target: 'image' | 'text',
     action: () => Promise<T>,
     signal?: AbortSignal,
     restoreOnly = false,
-    batch?: string
+    batch?: string,
+    onSwap?: (target: 'image' | 'text') => void
   ): Promise<T> {
     if (signal?.aborted) return Promise.reject(new Error('Image request cancelled.'));
     if (this.failure || this.phase === 'closed')
@@ -156,6 +159,7 @@ export class GpuScheduler {
         batch,
         target,
         restoreOnly,
+        onSwap,
         action,
         resolve: (value) => resolve(value as T),
         reject,
@@ -192,6 +196,13 @@ export class GpuScheduler {
       else waiter.resolve(this.lease());
     }
   }
+  private reportSwap(waiter: ImageWaiter, target: 'image' | 'text') {
+    try {
+      waiter.onSwap?.(target);
+    } catch {
+      // Status persistence must never interrupt an engine transition.
+    }
+  }
   private pump() {
     if (
       this.switching ||
@@ -213,6 +224,7 @@ export class GpuScheduler {
       try {
         if (!image.restoreOnly) {
           this.phase = image.target === 'image' ? 'loading-image' : 'loading-text';
+          this.reportSwap(image, image.target);
           await this.engines[image.target]();
         }
         if (this.failure) throw this.failure;
@@ -239,6 +251,7 @@ export class GpuScheduler {
         try {
           if (!sibling.restoreOnly && !batchImageReady) {
             this.phase = 'loading-image';
+            this.reportSwap(sibling, 'image');
             await this.engines.image();
             this.phase = 'image';
             batchImageReady = true;
@@ -259,6 +272,8 @@ export class GpuScheduler {
       try {
         if (!unchanged && (!this.studio || image.target === 'text')) {
           this.phase = this.studio ? 'loading-image' : 'loading-text';
+          for (const { waiter } of outcomes)
+            this.reportSwap(waiter, this.studio ? 'image' : 'text');
           await this.engines[this.studio ? 'image' : 'text']();
         }
       } catch {

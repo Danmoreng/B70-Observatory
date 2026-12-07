@@ -224,6 +224,27 @@ export const AgentTimelineImageSchema = z
   .strict();
 export type AgentTimelineImage = z.infer<typeof AgentTimelineImageSchema>;
 
+// Durable tool output carries these structured updates alongside its regular text.
+export const IMAGE_PROGRESS_PREFIX = '@b70-image-progress ';
+export const ImageJobProgressSchema = z.object({
+  id: z.string().regex(/^[a-f0-9]{32}$/),
+  status: z.enum(['queued', 'running', 'generated', 'completed', 'failed', 'cancelled']),
+  phase: z.string().max(256),
+  step: z.number().int().nonnegative().optional(),
+  steps: z.number().int().positive().optional(),
+  remainingSeconds: z
+    .number()
+    .int()
+    .positive()
+    .max(35 * 60)
+    .optional(),
+});
+export const ChatImageProgressSchema = ImageJobProgressSchema.extend({
+  position: z.number().int().min(1).max(16).optional(),
+  count: z.number().int().min(2).max(16).optional(),
+}).strict();
+export type ChatImageProgress = z.infer<typeof ChatImageProgressSchema>;
+
 export const AgentIdentitySchema = z
   .object({ id: z.string().regex(/^[a-f0-9]{16}$/), name: z.string().min(1).max(80) })
   .strict();

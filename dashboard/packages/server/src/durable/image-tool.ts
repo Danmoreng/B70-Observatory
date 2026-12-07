@@ -9,6 +9,7 @@ import {
 } from '@earendil-works/pi-durable';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
 import { z } from 'zod';
+import { IMAGE_PROGRESS_PREFIX, ImageJobProgressSchema } from '@observatory/contracts';
 import { getOrThrow } from '@earendil-works/pi-durable/env';
 import { obj, str, int, opt } from '@earendil-works/pi-schema';
 import {
@@ -124,7 +125,7 @@ export function imageTools(
     gatewayUrl: string;
     gatewayToken: string;
     cancelOnAbort: () => boolean;
-    saveChatImage?: (data: Buffer, label: string) => void;
+    saveChatImage?: (data: Buffer, label: string) => { id: string };
   },
   fetcher: typeof fetch = fetch
 ): ToolRegistration[] {
@@ -137,7 +138,7 @@ export function imageTools(
     defineTool({
       name: 'generate_image',
       description: saveChatImage
-        ? 'Generate an original image with local H3 INT8 and display it directly in this chat. A prompt is enough. Describe the full image and choose an aspect ratio if requested. For several requested images, issue the calls together in one assistant turn so they can render in one GPU batch.'
+        ? 'Generate an original image with local H3 INT8 and display it in this chat. The tool also returns a visual preview to inspect. A prompt is enough. Describe the full image and choose an aspect ratio if requested. For several requested images, issue the calls together in one assistant turn so they can render in one GPU batch.'
         : 'Generate an original image with local H3 INT8. A prompt is enough. The tool names the files and returns path (source PNG), webPath (compressed WebP for use in apps), and previewPath (WebP for read), plus the inline preview. Inspect the preview directly and use webPath as the asset. For multiple independent images, issue all calls together in one assistant turn so they can render in one GPU batch. Describe each complete image in its prompt. This tool generates new images with an opaque background.',
       parameters: obj(
         {
@@ -206,7 +207,8 @@ export function imageTools(
         };
         const cutoff = Date.now() + 35 * 60_000;
         let submitted = false,
-          phase = '';
+          phase = '',
+          lastProgress = '';
         let batch: z.infer<typeof ImageBatchSchema> | undefined;
         let roundBatch: z.infer<typeof ImageBatchSchema> | undefined;
         try {
@@ -278,7 +280,38 @@ export function imageTools(
           while (Date.now() < cutoff) {
             signal.throwIfAborted();
             try {
-              result = ImageStatusSchema.parse(await (await request(endpoint)).json());
+              const jobs =
+                batch && saveChatImage
+                  ? z
+                      .object({ jobs: z.array(ImageStatusSchema).max(16).optional() })
+                      .parse(
+                        await (
+                          await request('/v1/image-batches/' + batch.id + '?progress=1')
+                        ).json()
+                      ).jobs
+                  : undefined;
+              result =
+                jobs?.find((job) => job.id === id) ??
+                ImageStatusSchema.parse(await (await request(endpoint)).json());
+              if (saveChatImage) {
+                const visible =
+                  jobs?.find((job) => job.status === 'running') ??
+                  jobs?.find((job) => job.phase === 'Switching to image engine') ??
+                  jobs?.find((job) => job.status === 'queued') ??
+                  jobs?.find((job) => job.status === 'generated') ??
+                  result;
+                const position = jobs?.findIndex((job) => job.id === visible.id) ?? -1;
+                const progress = JSON.stringify({
+                  ...ImageJobProgressSchema.parse(visible),
+                  ...(position >= 0 && jobs && jobs.length > 1
+                    ? { position: position + 1, count: jobs.length }
+                    : {}),
+                });
+                if (progress !== lastProgress) {
+                  api.output(IMAGE_PROGRESS_PREFIX + progress + '\n');
+                  lastProgress = progress;
+                }
+              }
             } catch (error) {
               if (
                 signal.aborted ||
@@ -291,8 +324,12 @@ export function imageTools(
               await delay(1500, undefined, { signal });
               continue;
             }
-            if (result.phase !== phase) {
-              phase = result.phase;
+            const description =
+              result.step !== undefined && result.steps !== undefined
+                ? `${result.phase} · ${result.step}/${result.steps}`
+                : result.phase;
+            if (!saveChatImage && description !== phase) {
+              phase = description;
               api.output(phase + '\n');
             }
             if (result.status === 'completed') break;
@@ -321,19 +358,25 @@ export function imageTools(
           if (saveChatImage) {
             signal.throwIfAborted();
             const image = assets.web.bytes <= 2 * 1024 * 1024 ? assets.web : assets.preview;
-            saveChatImage(image.data, args.prompt.slice(0, 128));
+            const { id: imageId } = saveChatImage(image.data, args.prompt.slice(0, 128));
             return {
               output: [
                 {
                   type: 'text' as const,
                   text: JSON.stringify({
                     status: 'Displayed in chat',
+                    imageId,
                     width: image.width,
                     height: image.height,
                     seed: result.seed,
                     sizeId: result.sizeId,
                     model: 'MiniMax H3 Image INT8',
                   }),
+                },
+                {
+                  type: 'image' as const,
+                  mimeType: 'image/webp',
+                  data: assets.preview.data.toString('base64'),
                 },
               ],
             };
