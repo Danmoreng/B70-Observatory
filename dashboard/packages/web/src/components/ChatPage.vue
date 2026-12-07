@@ -399,6 +399,10 @@ onUnmounted(() => {
               v-for="image in message.images"
               :key="image.id"
               :href="agentImageUrl(image.runId, image.id)"
+              :style="{
+                '--image-width': image.width + 'px',
+                '--image-ratio': image.width / image.height,
+              }"
               target="_blank"
               rel="noopener"
               :title="t('chat.openImage')"
@@ -588,14 +592,13 @@ onUnmounted(() => {
 }
 .chat-images a {
   display: block;
-  max-width: 100%;
+  width: min(100%, var(--image-width), calc(min(58dvh, 550px) * var(--image-ratio)));
 }
 .chat-images img {
   display: block;
-  width: auto;
+  width: 100%;
   height: auto;
-  max-width: 100%;
-  max-height: min(58dvh, 550px);
+  aspect-ratio: var(--image-ratio);
   border: 1px solid var(--border);
   border-radius: 10px;
 }
