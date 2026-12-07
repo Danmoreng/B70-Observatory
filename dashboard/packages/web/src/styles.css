@@ -3360,6 +3360,7 @@ dd {
 }
 
 .app-stage.chat-stage {
+  --chat-gutter: 16px;
   height: var(--conversation-height, 100dvh);
   min-height: 0;
   grid-template-rows: minmax(0, 1fr);
@@ -3372,14 +3373,14 @@ dd {
   padding: 0;
 }
 .chat-stage .workbench-topbar {
-  padding-inline: 16px;
+  padding-inline: var(--chat-gutter);
 }
 @media (max-width: 580px) {
+  .app-stage.chat-stage {
+    --chat-gutter: 10px;
+  }
   .app-stage.chat-stage .stage-content {
     padding-bottom: 64px;
-  }
-  .chat-stage .workbench-topbar {
-    padding-inline: 10px;
   }
 }
 

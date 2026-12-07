@@ -495,6 +495,7 @@ onUnmounted(() => {
 
 <style scoped>
 .chat-page {
+  --chat-content-width: 700px;
   position: relative;
   display: flex;
   flex: 1;
@@ -510,8 +511,10 @@ onUnmounted(() => {
 }
 .chat-archive-bar {
   position: relative;
+  max-width: var(--chat-content-width);
+  margin-inline: var(--chat-gutter);
   justify-content: flex-end;
-  padding: 8px 16px 0 0;
+  padding-top: 8px;
 }
 .chat-archive-title {
   flex: 1;
@@ -532,8 +535,8 @@ onUnmounted(() => {
   position: absolute;
   z-index: 3;
   top: 100%;
-  right: 12px;
-  width: min(320px, calc(100% - 24px));
+  inset-inline-end: 0;
+  width: min(320px, 100%);
   max-height: 35dvh;
   overflow: auto;
   padding: 4px;
@@ -563,17 +566,16 @@ onUnmounted(() => {
   flex: 1;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 18px 16px 12px 0;
+  padding: 18px var(--chat-gutter) 12px;
 }
 .has-composer .chat-transcript {
   padding-bottom: calc(max(var(--composer-height), 72px) + 32px);
   scroll-padding-bottom: calc(max(var(--composer-height), 72px) + 32px);
 }
 .chat-thread {
-  max-width: 1120px;
+  max-width: var(--chat-content-width);
 }
 .chat-message {
-  max-width: min(100%, 780px);
   margin: 0 0 17px;
   padding: 5px 0;
   line-height: 1.55;
@@ -587,7 +589,6 @@ onUnmounted(() => {
   display: grid;
   justify-items: start;
   gap: 12px;
-  max-width: 720px;
   margin: 0 0 17px;
 }
 .chat-images a {
@@ -646,10 +647,10 @@ onUnmounted(() => {
 .chat-composer {
   position: absolute;
   z-index: 2;
-  inset-inline: 12px;
+  inset-inline: var(--chat-gutter);
   bottom: max(12px, env(safe-area-inset-bottom));
-  max-width: 760px;
-  margin-inline: auto;
+  max-width: var(--chat-content-width);
+  margin-inline: 0 auto;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: end;
