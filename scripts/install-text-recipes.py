@@ -40,7 +40,10 @@ def main():
     parser.add_argument('--xe-context', type=int, default=196608)
     parser.add_argument('--xe-dflash', type=Path, help='Native DFlash-2 drafter')
     parser.add_argument('--xe-upstream-dflash', action='store_true',
-                        help='Use upstream xe-serve DFlash-2 with one inference slot')
+                        help='Use the upstream-style xe-serve DFlash-2 and Vision flags')
+    parser.add_argument('--xe-slots', type=int, choices=(1, 2), default=1,
+                        help='DFlash-2 slots supported by the selected binary')
+    parser.add_argument('--xe-kv-quant', choices=('bf16', 'int8'), default='bf16')
     parser.add_argument('--xe-vision-encoder', type=Path)
     parser.add_argument('--xe-vision-checkpoint', type=Path)
     parser.add_argument('--xe-vision-transformers', type=Path)
@@ -48,6 +51,8 @@ def main():
     args = parser.parse_args()
     if args.xe_upstream_dflash and not (args.xe_serve and args.xe_dflash):
         parser.error('--xe-upstream-dflash requires --xe-serve and --xe-dflash')
+    if not args.xe_upstream_dflash and (args.xe_slots != 1 or args.xe_kv_quant != 'bf16'):
+        parser.error('--xe-slots and --xe-kv-quant require --xe-upstream-dflash')
     envfile = args.config_dir/'runner.env'
     lines = envfile.read_text().splitlines()
     env = dict(line.split('=',1) for line in lines if '=' in line and not line.startswith('#'))
@@ -122,13 +127,20 @@ def main():
         entry = copy.deepcopy(source)
         recipe = 'MTP2'
         if args.xe_dflash:
-            recipe = 'DFlash-2 · 1 slot' if args.xe_upstream_dflash else 'DFlash-2 · 2 slots'
+            slots = args.xe_slots if args.xe_upstream_dflash else 2
+            recipe = f'DFlash-2 · {slots} slot' + ('s' if slots > 1 else '')
+            if args.xe_kv_quant == 'int8':
+                recipe += ' · INT8 KV'
         entry.update(id=XE_MODEL, name=f'Qwen4-35B-A3B XeBit4 · xe-serve / {recipe}',
                      contextWindow=args.xe_context, input=['text', 'image'] if vision else ['text'])
         if args.xe_dflash:
             entry['samplingParams'] = {**entry.get('samplingParams', {}), 'top_k': 20, 'top_p': 0.95, 'temperature': 1.0}
         entries[:] = [model for model in entries if model['id'] != XE_MODEL] + [entry]
         conflicts = 'b70-inkling2-vllm.service b70-qwen38-vllm.service b70-qwen4-vllm.service diffusion-desk-comfyui.service'
+        runtime_env = ''
+        if args.xe_upstream_dflash:
+            runtime_env = (f'Environment=B70_XE_DFLASH_SLOTS={args.xe_slots} '
+                           f'B70_XE_KV_QUANT={args.xe_kv_quant}\n')
         write(units/'b70-qwen4-xe-serve.service', f"""[Unit]
 Description=Qwen4-35B-A3B XeBit4 on Arc Pro B70 via xe-serve
 After=network.target {conflicts}
@@ -137,7 +149,7 @@ Conflicts={conflicts}
 [Service]
 Type=exec
 Environment={unit_path(f'LD_LIBRARY_PATH={libs}')}
-ExecStartPre={unit_path(ROOT/'text-engine/scripts/set-power-limit.py')}
+{runtime_env}ExecStartPre={unit_path(ROOT/'text-engine/scripts/set-power-limit.py')}
 ExecStart=/usr/bin/bash {unit_path(ROOT/'scripts/serve-qwen4-xe.sh')} {unit_path(binary)} {unit_path(checkpoint)} {unit_path(kernels)} {args.xe_context}{vision_args}
 {vision_service}TimeoutStopSec=45
 """)
@@ -146,7 +158,7 @@ ExecStart=/usr/bin/bash {unit_path(ROOT/'scripts/serve-qwen4-xe.sh')} {unit_path
                  'B70_RUNNER_XE_SERVE_DFLASH': '1' if args.xe_dflash else '0'}
         slot_flag = 'B70_RUNNER_XE_SERVE_MAX_CONCURRENT'
         if args.xe_upstream_dflash:
-            flags[slot_flag] = '1'
+            flags[slot_flag] = str(args.xe_slots)
         managed_flags = flags.keys() | {slot_flag}
         write(envfile, '\n'.join([line for line in lines if line.split('=', 1)[0] not in managed_flags]
                                   + [f'{key}={value}' for key, value in flags.items()])+'\n')

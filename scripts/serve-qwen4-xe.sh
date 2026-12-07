@@ -17,7 +17,7 @@ decoder=( "$binary" serve --model "$checkpoint" --kernels "$kernels"
   --device 0 --max-seq "$context" --ngram-residency nvme --prefix-cache-mb 2048 --no-update-check )
 if [[ ${5:-} == --upstream-dflash ]]; then
   decoder+=( --dflash "${6:?Supply the DFlash-2 checkpoint}" --dflash-k 7 --mtp-k 0
-    --max-concurrent 1 --prefill-chunk 1536 )
+    --max-concurrent "${B70_XE_DFLASH_SLOTS:-1}" --kv-quant "${B70_XE_KV_QUANT:-bf16}" --prefill-chunk 1536 )
   if [[ -n ${7:-} ]]; then decoder+=( --vision "$7" ); fi
   exec "${decoder[@]}"
 fi
