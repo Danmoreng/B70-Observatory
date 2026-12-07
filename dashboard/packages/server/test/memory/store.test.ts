@@ -98,6 +98,24 @@ describe('personal memory canonical store', () => {
     stores.push(b);
     expect(b.get(item.id, owner)).toEqual(item);
   });
+  it('recalls a saved chat preference with no project binding and deduplicates replay', async () => {
+    const s = store();
+    s.write(entry('fixture secret project preference'), owner);
+    const quote = 'Use German for Observatory status updates';
+    const saved = s.rememberFromChat('Language', quote, 'chat-run');
+    expect(s.rememberFromChat('Language', quote, 'chat-run')).toEqual(saved);
+    expect(saved).toMatchObject({
+      scope: 'developer',
+      content: quote,
+      status: 'confirmed',
+      visibility: 'local',
+      sources: [{ kind: 'user', ref: 'chat-run' }],
+    });
+    expect((await s.context('Observatory status updates')).text).toContain(quote);
+    expect((await s.context('fixture secret project preference')).text).not.toContain(
+      'fixture secret project preference'
+    );
+  });
   it('indexes Unicode without cutting surrogate pairs and bounds injected context', async () => {
     const s = store();
     s.write(entry('🌱'.repeat(3000)), owner);

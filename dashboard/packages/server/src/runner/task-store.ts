@@ -226,6 +226,10 @@ interface TraceRow {
   payload_json: string;
 }
 
+// The task journal requires a project key. The workspace chat has a reserved,
+// hidden journal key and never opens a project repository.
+export const WORKSPACE_CHAT_PROJECT = '00000000-0000-4000-8000-000000000001';
+
 function rollbackQuietly(database: DatabaseSync): void {
   try {
     database.exec('ROLLBACK;');
@@ -621,6 +625,7 @@ function summaryFromRow(row: TaskRow) {
     id: row.id,
     title: row.title,
     ...(row.purpose === 'chat' ? { purpose: row.purpose } : {}),
+    ...(row.project_id === WORKSPACE_CHAT_PROJECT ? { chatScope: 'workspace' as const } : {}),
     projectId: row.project_id,
     projectName: row.project_name,
     durationMinutes: row.duration_minutes,
@@ -727,6 +732,11 @@ export class AgentTaskStore {
       ensureColumn(this.database, 'agent_tasks', 'project_id', 'TEXT');
       ensureColumn(this.database, 'agent_tasks', 'purpose', "TEXT NOT NULL DEFAULT 'task'");
       ensureColumn(this.database, 'agent_queue', 'origin_run_id', 'TEXT');
+      this.database.exec(`
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_workspace_chat
+          ON agent_tasks(project_id)
+          WHERE purpose='chat' AND project_id='${WORKSPACE_CHAT_PROJECT}';
+      `);
       ensureColumn(
         this.database,
         'agent_tasks',
@@ -860,9 +870,27 @@ export class AgentTaskStore {
 
   listProjects(): AgentProject[] {
     return this.database
-      .prepare('SELECT * FROM agent_projects ORDER BY name COLLATE NOCASE,created_at')
-      .all()
+      .prepare('SELECT * FROM agent_projects WHERE id<>? ORDER BY name COLLATE NOCASE,created_at')
+      .all(WORKSPACE_CHAT_PROJECT)
       .map((row) => this.projectFromRow(row as Record<string, unknown>));
+  }
+
+  workspaceChatId(): string | undefined {
+    const row = this.database
+      .prepare("SELECT id FROM agent_tasks WHERE project_id=? AND purpose='chat'")
+      .get(WORKSPACE_CHAT_PROJECT) as { id: string } | undefined;
+    return row?.id;
+  }
+
+  seedWorkspaceChat(): void {
+    const at = new Date().toISOString();
+    this.database
+      .prepare(
+        `INSERT OR IGNORE INTO agent_projects
+        (id,name,repository_path,target_branch,workdir,edit_paths_json,checks_json,created_at,updated_at,archived)
+        VALUES(?,'Observatory Chat','internal:workspace-chat','main','.','[]','[]',?,?,1)`
+      )
+      .run(WORKSPACE_CHAT_PROJECT, at, at);
   }
 
   getProject(projectId: string): AgentProject {
@@ -892,6 +920,18 @@ export class AgentTaskStore {
       this.database
         .prepare('SELECT 1 FROM agent_dispatches WHERE idempotency_key=?')
         .get(idempotencyKey) !== undefined
+    );
+  }
+
+  isWorkspaceChatStart(idempotencyKey: string): boolean {
+    return (
+      this.database
+        .prepare(
+          `SELECT 1 FROM agent_dispatches d JOIN agent_runs r ON r.id=d.run_id
+        JOIN agent_turns a ON a.id=r.turn_id JOIN agent_tasks t ON t.id=a.task_id
+        WHERE d.idempotency_key=? AND a.ordinal=1 AND t.project_id=? AND t.purpose='chat'`
+        )
+        .get(idempotencyKey, WORKSPACE_CHAT_PROJECT) !== undefined
     );
   }
 
@@ -2891,19 +2931,24 @@ export class AgentTaskStore {
   listTasks(
     includeArchived = false,
     purpose: AgentTaskPurpose = 'task',
-    projectId?: string
+    projectId?: string,
+    titleQuery?: string
   ): DurableTaskList {
     const rows = this.database
       .prepare(
         `${TASK_SUMMARY_SELECT}
           WHERE t.purpose=? AND (? OR t.status <> 'archived') AND (? IS NULL OR t.project_id=?)
-          ORDER BY t.updated_at DESC LIMIT 100`
+            AND (? IS NULL OR INSTR(LOWER(t.title),LOWER(?))>0)
+          ORDER BY (t.project_id=?) DESC,t.updated_at DESC LIMIT 100`
       )
       .all(
         purpose,
         Number(includeArchived),
         projectId ?? null,
-        projectId ?? null
+        projectId ?? null,
+        titleQuery ?? null,
+        titleQuery ?? null,
+        WORKSPACE_CHAT_PROJECT
       ) as unknown as TaskRow[];
     const active = this.database
       .prepare(

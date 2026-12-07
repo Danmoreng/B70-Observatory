@@ -1,7 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref, shallowRef, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import type {
-  AgentProject,
   AgentRunSnapshot,
   ChatTranscriptPage,
   DurableTaskDetail,
@@ -10,15 +9,13 @@ import type {
 } from '@observatory/contracts';
 import {
   cancelAgentRun,
-  continueAgentTask,
   fetchAgentChats,
-  fetchAgentProjects,
   fetchAgentTask,
   fetchChatTranscript,
   startAgentRun,
   subscribeAgent,
 } from '../lib/api.js';
-import { appRoute, navigateTo, syncAppRoute } from '../composables/useAppRoute.js';
+import { appRoute } from '../composables/useAppRoute.js';
 import { engineMode } from '../composables/useEngineMode.js';
 import { reduceAgentSnapshot } from '../composables/useAgentCockpit.js';
 import { t } from '../lib/i18n.js';
@@ -29,12 +26,11 @@ import AppIcon from './AppIcon.vue';
 import MarkdownText from './MarkdownText.vue';
 
 const sessions = shallowRef<DurableTaskSummary[]>([]);
-const projects = shallowRef<AgentProject[]>([]);
+const sessionsLoaded = ref(false);
 const detail = shallowRef<DurableTaskDetail>();
 const snapshot = shallowRef<AgentRunSnapshot>();
 const messages = shallowRef<DurableTaskMessage[]>([]);
 const createdTasks = shallowRef<ChatTranscriptPage['createdTasks']>([]);
-const selectedProject = ref('');
 const hasOlder = ref(false);
 const loadingOlder = ref(false);
 const loading = ref(true);
@@ -42,17 +38,18 @@ const sending = ref(false);
 const stopping = ref(false);
 const dictating = ref(false);
 const error = ref('');
-const historyOpen = ref(false);
 const transcriptElement = ref<HTMLElement>();
-const drafts = reactive(new Map<string, string>());
-const chatId = computed(() => (appRoute.chatId === 'new' ? undefined : appRoute.chatId));
-const draftKey = computed(() => chatId.value ?? 'new');
-const draft = computed({
-  get: () => drafts.get(draftKey.value) ?? '',
-  set: (value: string) => drafts.set(draftKey.value, value),
-});
+const draft = ref('');
+const workspace = computed(() => sessions.value.find((item) => item.chatScope === 'workspace'));
+const archives = computed(() => sessions.value.filter((item) => item.chatScope !== 'workspace'));
+const chatId = computed(() =>
+  !appRoute.chatId || appRoute.chatId === 'new' ? workspace.value?.id : appRoute.chatId
+);
 const task = computed(
   () => detail.value?.task ?? sessions.value.find((item) => item.id === chatId.value)
+);
+const archived = computed(
+  () => !!appRoute.chatId && appRoute.chatId !== 'new' && task.value?.chatScope !== 'workspace'
 );
 const run = computed(() => task.value?.latestRun);
 const active = computed(() => ['queued', 'starting', 'running'].includes(run.value?.status ?? ''));
@@ -64,7 +61,8 @@ const canSend = computed(
     !sending.value &&
     !dictating.value &&
     !active.value &&
-    (chatId.value === undefined ? !!selectedProject.value : !!detail.value)
+    !archived.value &&
+    (chatId.value === undefined || !!detail.value)
 );
 const streamingText = computed(() => {
   const current = run.value;
@@ -92,7 +90,7 @@ let selection: AbortController | undefined;
 let olderLoaded = false;
 let refreshing: Promise<void> | undefined;
 let refreshAgain = false;
-let retry: { content: string; thread: string; id: string } | undefined;
+let retry: { content: string; id: string } | undefined;
 
 function showError(cause: unknown) {
   error.value = cause instanceof Error ? cause.message : t('chat.unavailable');
@@ -102,10 +100,8 @@ async function refreshSessions() {
   const { items } = await fetchAgentChats(lifecycle.signal);
   if (lifecycle.signal.aborted) return;
   sessions.value = items;
-  if (appRoute.page === 'chat' && appRoute.chatId === undefined && items[0]) {
-    history.replaceState(null, '', '#/chat/' + encodeURIComponent(items[0].id));
-    syncAppRoute();
-  }
+  sessionsLoaded.value = true;
+  if (!chatId.value) loading.value = false;
 }
 
 function atBottom() {
@@ -188,9 +184,8 @@ async function loadOlder() {
 }
 
 watch(
-  () => appRoute.chatId,
-  () => {
-    const id = chatId.value;
+  chatId,
+  (id) => {
     selection?.abort();
     selection = new AbortController();
     detail.value = undefined;
@@ -201,10 +196,8 @@ watch(
     hasOlder.value = false;
     loadingOlder.value = false;
     error.value = '';
-    loading.value = !id ? projects.value.length === 0 : true;
-    historyOpen.value = false;
+    loading.value = !!id || !sessionsLoaded.value;
     if (id) void refreshConversation();
-    else if (appRoute.chatId === undefined) void refreshSessions().catch(showError);
   },
   { immediate: true }
 );
@@ -215,34 +208,16 @@ watch(streamingText, () => {
 
 async function submit() {
   if (!canSend.value) return;
-  const id = chatId.value;
-  const key = draftKey.value;
   const content = draft.value.trim();
-  const projectId = selectedProject.value;
-  const thread = id ?? 'new:' + projectId;
-  if (retry?.thread !== thread || retry.content !== content)
-    retry = { content, thread, id: createUuid() };
+  if (retry?.content !== content) retry = { content, id: createUuid() };
   sending.value = true;
   error.value = '';
   try {
-    if (id) {
-      await continueAgentTask({ taskId: id, message: content, idempotencyKey: retry.id });
-      if (chatId.value === id) await refreshConversation();
-    } else {
-      const accepted = await startAgentRun({
-        purpose: 'chat',
-        projectId,
-        task: content,
-        idempotencyKey: retry.id,
-      });
-      await refreshSessions();
-      const session = sessions.value.find((candidate) => candidate.latestRun.id === accepted.runId);
-      if (!session) throw new Error(t('chat.notFound'));
-      if (appRoute.page === 'chat' && (appRoute.chatId === undefined || appRoute.chatId === 'new'))
-        navigateTo('chat', session.id);
-    }
-    if (drafts.get(key)?.trim() === content) drafts.delete(key);
+    await startAgentRun({ purpose: 'chat', task: content, idempotencyKey: retry.id });
+    if (draft.value.trim() === content) draft.value = '';
     retry = undefined;
+    await refreshSessions();
+    await refreshConversation();
   } catch (cause) {
     showError(cause);
   } finally {
@@ -271,7 +246,7 @@ async function stop() {
   }
 }
 
-onMounted(async () => {
+onMounted(() => {
   unsubscribe = subscribeAgent({
     onSnapshot: () => {
       void refreshConversation();
@@ -303,17 +278,6 @@ onMounted(async () => {
     }
   }
   void poll();
-  try {
-    const available = (await fetchAgentProjects()).filter((project) => !project.archived);
-    if (lifecycle.signal.aborted) return;
-    projects.value = available;
-    selectedProject.value =
-      available.find((project) => project.name === 'B70 Observatory')?.id ?? available[0]?.id ?? '';
-  } catch (cause) {
-    if (!lifecycle.signal.aborted) showError(cause);
-  } finally {
-    if (!chatId.value) loading.value = false;
-  }
 });
 onUnmounted(() => {
   lifecycle.abort();
@@ -325,51 +289,25 @@ onUnmounted(() => {
 
 <template>
   <section class="chat-page" :aria-label="t('sidebar.chat')">
-    <aside class="chat-history" :class="{ 'history-open': historyOpen }">
-      <div class="history-heading">
-        <h2>{{ t('chat.history') }}</h2>
-        <button
-          class="quiet-button history-toggle"
-          type="button"
-          :aria-expanded="historyOpen"
-          @click="historyOpen = !historyOpen"
-        >
-          {{ t('chat.history') }}
-        </button>
-        <a class="quiet-button" href="#/chat/new"><AppIcon name="plus" />{{ t('chat.new') }}</a>
-      </div>
-      <nav :aria-label="t('chat.history')">
-        <a
-          v-for="session in sessions"
-          :key="session.id"
-          :href="'#/chat/' + encodeURIComponent(session.id)"
-          :aria-current="session.id === chatId ? 'page' : undefined"
-          :title="session.title"
-        >
-          {{ session.title }}
-        </a>
-      </nav>
-    </aside>
     <div class="chat-main">
       <header class="chat-heading">
-        <h1 :title="task?.title">{{ task?.title ?? t('chat.new') }}</h1>
-        <a
-          v-if="task"
-          class="chat-project"
-          :href="'#/projects/' + encodeURIComponent(task.projectId)"
-          :title="task.projectName"
-        >
-          <AppIcon name="folder" /><span>{{ task.projectName }}</span>
-        </a>
-        <label v-else class="chat-project">
-          {{ t('tasks.project') }}
-          <select v-model="selectedProject" :disabled="sending">
-            <option v-if="!projects.length" value="">{{ t('chat.noProject') }}</option>
-            <option v-for="project in projects" :key="project.id" :value="project.id">
-              {{ project.name }}
-            </option>
-          </select>
-        </label>
+        <h1 :title="archived ? task?.title : undefined">
+          {{ archived ? (task?.title ?? t('chat.archives')) : t('chat.title') }}
+        </h1>
+        <a v-if="archived" class="text-button" href="#/chat">{{ t('chat.back') }}</a>
+        <details v-else-if="archives.length" class="chat-archives">
+          <summary>{{ t('chat.archives') }}</summary>
+          <nav :aria-label="t('chat.archives')">
+            <a
+              v-for="session in archives"
+              :key="session.id"
+              :href="'#/chat/' + encodeURIComponent(session.id)"
+              :title="session.title"
+            >
+              {{ session.title }} <small>{{ session.projectName }}</small>
+            </a>
+          </nav>
+        </details>
       </header>
       <div ref="transcriptElement" class="chat-transcript" :aria-label="t('chat.conversation')">
         <button
@@ -418,7 +356,7 @@ onUnmounted(() => {
         </details>
       </div>
       <p v-if="error" class="chat-error" role="alert">{{ error }}</p>
-      <form class="chat-composer" @submit.prevent="submit">
+      <form v-if="!archived" class="chat-composer" @submit.prevent="submit">
         <label class="sr-only" for="chat-message">{{ t('chat.message') }}</label>
         <textarea
           id="chat-message"
@@ -457,73 +395,13 @@ onUnmounted(() => {
 <style scoped>
 .chat-page {
   display: grid;
-  grid-template-columns: minmax(150px, 218px) minmax(0, 1fr);
   width: 100%;
-  max-width: 1200px;
+  max-width: 1000px;
   height: clamp(330px, calc(100dvh - 80px), 880px);
   border: 1px solid var(--border);
   border-radius: 12px;
   overflow: hidden;
   background: var(--panel);
-}
-.chat-history {
-  min-width: 0;
-  border-right: 1px solid var(--border);
-  padding: 14px 10px;
-}
-.history-heading,
-.chat-heading,
-.chat-project,
-.chat-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.history-heading {
-  flex-wrap: wrap;
-  padding: 0 4px 10px;
-}
-.history-heading h2 {
-  margin: 0;
-  font-size: 13px;
-  flex: 1;
-}
-.history-heading a,
-.chat-actions > button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
-}
-.history-heading a {
-  text-decoration: none;
-}
-.history-heading a .app-icon {
-  width: 15px;
-  height: 15px;
-}
-.chat-history nav {
-  display: grid;
-  gap: 4px;
-  max-height: 65dvh;
-  overflow: auto;
-}
-.chat-history nav a {
-  text-decoration: none;
-  color: var(--dim);
-  padding: 8px 9px;
-  border-radius: 6px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.chat-history nav a:hover,
-.chat-history nav a[aria-current] {
-  background: var(--raised);
-  color: var(--text);
-}
-.history-toggle {
-  display: none;
 }
 .chat-main {
   display: flex;
@@ -531,31 +409,62 @@ onUnmounted(() => {
   min-width: 0;
   min-height: 0;
 }
+.chat-heading,
+.chat-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 .chat-heading {
-  flex-wrap: wrap;
+  position: relative;
   padding: 14px 19px;
   border-bottom: 1px solid var(--border);
 }
 .chat-heading h1 {
   margin: 0;
   min-width: 0;
-  flex: 1 1 160px;
+  flex: 1;
   font-size: 17px;
   white-space: nowrap;
   text-overflow: ellipsis;
   overflow: hidden;
 }
-.chat-project {
+.chat-archives {
   color: var(--dim);
   font-size: 13px;
-  max-width: 100%;
 }
-.chat-project span,
-.chat-project select {
-  min-width: 0;
+.chat-archives summary {
+  cursor: pointer;
+}
+.chat-archives nav {
+  position: absolute;
+  z-index: 1;
+  top: calc(100% - 6px);
+  right: 12px;
+  width: min(320px, calc(100% - 24px));
+  max-height: 35dvh;
+  overflow: auto;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--raised);
+  box-shadow: 0 6px 16px rgb(0 0 0 / 25%);
+}
+.chat-archives nav a {
+  display: block;
+  padding: 8px;
+  text-decoration: none;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.chat-archives nav a:hover,
+.chat-archives nav a:focus-visible {
+  background: var(--accent-soft);
+}
+.chat-archives nav small {
+  display: block;
+  color: var(--dim);
 }
 .chat-transcript {
   min-height: 0;
@@ -615,35 +524,17 @@ onUnmounted(() => {
   max-height: 24dvh;
   resize: vertical;
 }
-.chat-actions .app-icon,
-.chat-project .app-icon {
+.chat-actions > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.chat-actions .app-icon {
   width: 15px;
   height: 15px;
 }
 @media (max-width: 650px) {
-  .chat-page {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
-  }
-  .chat-history {
-    border-right: 0;
-    border-bottom: 1px solid var(--border);
-    padding: 8px;
-  }
-  .history-heading {
-    padding-bottom: 0;
-    justify-content: space-between;
-  }
-  .history-heading h2,
-  .chat-history:not(.history-open) nav {
-    display: none;
-  }
-  .history-toggle {
-    display: inline-flex;
-  }
-  .chat-history nav {
-    max-height: min(24dvh, 156px);
-  }
   .chat-heading,
   .chat-composer {
     padding-inline: 10px;

@@ -628,7 +628,7 @@ export class MemoryStore {
   }
   async context(
     query: string,
-    projectId: string,
+    projectId?: string,
     revision?: string
   ): Promise<{ text: string; ids: string[] }> {
     const policy: MemoryPolicy = { owner: false, projectId };
@@ -652,6 +652,27 @@ export class MemoryStore {
       ids.push(item.id);
     }
     return { text, ids };
+  }
+  rememberFromChat(title: string, quote: string, runId: string): MemoryRecord {
+    const identity = 'chat-note:' + createHash('sha256').update(redactMemory(quote)).digest('hex');
+    const existing = this.database
+      .prepare('SELECT id FROM memory_records WHERE identity=?')
+      .get(identity) as { id: string } | undefined;
+    if (existing) return this.get(existing.id, { owner: true });
+    return this.write(
+      {
+        title,
+        content: quote,
+        scope: 'developer',
+        kind: 'fact',
+        status: 'confirmed',
+        visibility: 'local',
+        sources: [{ kind: 'user', ref: runId }],
+      },
+      { owner: true },
+      undefined,
+      identity
+    );
   }
   ingest(identity: string, entry: MemoryWrite): boolean {
     if (this.database.prepare('SELECT 1 FROM memory_records WHERE identity=?').get(identity))

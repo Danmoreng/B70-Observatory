@@ -91,6 +91,53 @@ function captureLaunch(service: IsolatedAgentService, store: AgentTaskStore) {
   return launch;
 }
 describe('task queue service', () => {
+  it('uses one workspace conversation, keeps retries stable and preserves old project chats', async () => {
+    const { store, service, project } = fixture();
+    const legacy = store.acceptRun(
+      { task: 'Former project chat', purpose: 'chat' },
+      {
+        projectId: project.id,
+        profileId: 'durable-v1',
+        baseRevision: 'a'.repeat(40),
+      }
+    );
+    const message = { purpose: 'chat' as const, task: 'Hello', idempotencyKey: randomUUID() };
+    const first = await service.start(message);
+    expect(await service.start(message)).toMatchObject({ runId: first.runId });
+    const chat = (await service.listTasks('chat')).items[0]!;
+    expect(chat.chatScope).toBe('workspace');
+    expect((await service.listProjects()).map((item) => item.id)).toEqual([project.id]);
+    expect(store.chatTranscript(legacy.taskId).items[0]?.text).toBe('Former project chat');
+    await expect(service.start({ ...message, projectId: project.id })).rejects.toThrow(
+      'no project binding'
+    );
+    await expect(
+      service.continueTask({
+        taskId: legacy.taskId,
+        message: 'New message',
+        idempotencyKey: randomUUID(),
+      })
+    ).rejects.toThrow('read-only');
+    await service.cancel({
+      runId: chat.latestRun.id,
+      expectedRunVersion: chat.latestRun.version,
+      expectedTaskVersion: chat.version,
+      idempotencyKey: randomUUID(),
+    });
+    const followup = { ...message, task: 'Second turn', idempotencyKey: randomUUID() };
+    const next = await service.start(followup);
+    expect(next.runId).not.toBe(first.runId);
+    expect(await service.start(followup)).toMatchObject({ runId: next.runId });
+    expect(store.chatTranscript(chat.id).items.map((item) => item.text)).toEqual([
+      'Hello',
+      'Second turn',
+    ]);
+    expect(
+      (await service.listTasks('chat')).items.filter((item) => item.chatScope === 'workspace')
+    ).toHaveLength(1);
+    expect((await service.listTasks()).items).toHaveLength(0);
+  });
+
   it('acknowledges storage immediately without model or workspace work while the engine is unavailable', async () => {
     const { root, store, service, health } = fixture();
     const launch = captureLaunch(service, store);
@@ -284,6 +331,50 @@ describe('task queue service', () => {
     expect(child.projectId).toBe(project.id);
     expect(store.isAgentCreatedTask(child.id)).toBe(true);
     expect(tool.replay).toBe('safe');
+  });
+
+  it('delegates from one workspace turn to multiple explicitly chosen projects', async () => {
+    const { service, store, project } = fixture();
+    const second = store.registerProject({
+      name: 'Other project',
+      repositoryPath: join(project.repositoryPath, '..', 'other'),
+      targetBranch: 'main',
+      workdir: '.',
+      editPaths: ['.'],
+      checks: [],
+    });
+    const parent = await service.start({ purpose: 'chat', task: 'Delegate to both projects' });
+    const { taskId, turnId, runId } = store.queuedRun(parent.runId!)!.accepted;
+    const [tool] = taskCreationTools({
+      taskId,
+      turnId,
+      create: async (request) => {
+        // Keep real runner validation and use the same test commit in both fixture repositories.
+        return service.start(request, taskId, runId);
+      },
+      taskIdForRun: (id) => store.queuedRun(id)!.accepted.taskId,
+    });
+    execFileSync('/usr/bin/git', ['clone', '-q', project.repositoryPath, second.repositoryPath]);
+    const execute = tool!.execute as (
+      args: { projectId?: string; name: string; task: string },
+      api: never,
+      context: never
+    ) => Promise<unknown>;
+    const input = { name: 'Same title', task: 'Same request' };
+    await expect(execute(input, {} as never, {} as never)).rejects.toThrow('project ID');
+    const delegation = { ...input, projectId: project.id };
+    const first = await execute(delegation, {} as never, {} as never);
+    expect(await execute(delegation, {} as never, {} as never)).toEqual(first);
+    expect(await execute({ ...input, projectId: second.id }, {} as never, {} as never)).not.toEqual(
+      first
+    );
+    expect(store.chatTranscript(taskId).createdTasks).toHaveLength(2);
+    expect(
+      store
+        .listTasks()
+        .items.map((item) => item.projectId)
+        .sort()
+    ).toEqual([project.id, second.id].sort());
   });
 });
 

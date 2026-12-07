@@ -779,6 +779,7 @@ export const DurableTaskSummarySchema = z
     title: z.string().min(1).max(160),
     purpose: AgentTaskPurposeSchema.optional(),
     projectId: z.string().uuid().default('00000000-0000-4000-8000-000000000000'),
+    chatScope: z.literal('workspace').optional(),
     projectName: z.string().min(1).max(160).default('Standardprojekt'),
     durationMinutes: AgentRunDurationMinutesSchema.optional(),
     architectureTarget: ArchitectureTargetSchema.optional(),

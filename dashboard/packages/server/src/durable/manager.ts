@@ -88,6 +88,7 @@ export interface DurableManagerOptions extends Pick<
   models: Models;
   env: ExecutionEnv;
   chat?: boolean;
+  workspaceChat?: boolean;
   browser: boolean;
   desktop?: boolean;
   closeEnvironment: () => Promise<void>;
@@ -199,9 +200,10 @@ export class DurableAgentManager {
       this.options.pauseAt ?? agentRunDeadline(new Date(), input.durationMinutes).pauseAt;
     await mkdir(dirname(this.options.storagePath), { recursive: true, mode: 0o700 });
     const registry = createRegistry();
-    registry.install(
-      createDashboardTools(this.options.browser, this.options.desktop, this.options.chat)
-    );
+    if (!this.options.workspaceChat)
+      registry.install(
+        createDashboardTools(this.options.browser, this.options.desktop, this.options.chat)
+      );
     if (!this.options.chat)
       registry.install(
         createSubagentTools({
@@ -603,6 +605,8 @@ export class DurableAgentManager {
     if (this.seenEntries.has(entry.id)) return;
     this.seenEntries.add(entry.id);
     for (const message of entry.model ?? []) {
+      if (this.options.workspaceChat && message.timestamp < Date.parse(this.state.startedAt!))
+        continue;
       if (message.role === 'user') {
         const data = entry.data as
           { id?: string; kind?: string; images?: AgentTimelineImage[] } | undefined;
