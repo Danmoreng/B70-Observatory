@@ -27,9 +27,10 @@ import { readDurableRuntime, sumRuntime } from '../durable/runtime.js';
 import { createInputTokenCounter, readUniqueInputTokens } from '../durable/input-tokens.js';
 import {
   agentRunDeadline,
+  assertMayStartAgentRun,
   assertMayStartWork,
-  berlinMinutes,
   berlinWorkday,
+  mayStartAgentRun,
   remainingWorkSeconds,
   RUN_TIME_REMINDERS,
   secondsUntil,
@@ -665,7 +666,7 @@ export class IsolatedAgentService implements AgentController {
       this.recoveryInProgress ||
       this.closing ||
       this.memoryDistilling ||
-      berlinMinutes() >= 22 * 60 + 45
+      !mayStartAgentRun()
     )
       return;
     this.recoveryInProgress = true;
@@ -674,7 +675,7 @@ export class IsolatedAgentService implements AgentController {
       const health = await fetch(this.config.upstreamUrl.replace(/\/$/, '') + '/health', {
         signal: AbortSignal.timeout(2000),
       }).catch(() => undefined);
-      if (!health?.ok || berlinMinutes() >= 22 * 60 + 45) return;
+      if (!health?.ok || !mayStartAgentRun()) return;
       for (const candidate of this.tasks.interruptedDurableTasks()) {
         if (this.closing || this.activeRunCount() >= this.runCapacity()) break;
         if (!this.startupRecoveries.has(candidate.runId)) continue;
@@ -774,7 +775,7 @@ export class IsolatedAgentService implements AgentController {
       while (
         !this.closing &&
         !this.memoryDistilling &&
-        berlinMinutes() < 22 * 60 + 45 &&
+        mayStartAgentRun() &&
         this.activeRunCount() < this.runCapacity()
       ) {
         const queued = this.tasks.claimNextQueuedRun(this.runCapacity(), this.generation);
@@ -1157,7 +1158,7 @@ export class IsolatedAgentService implements AgentController {
     }
   ): Promise<AgentRunSnapshot> {
     this.assertEngineAdmission();
-    assertMayStartWork();
+    assertMayStartAgentRun();
     if (!accepted.created) {
       const live = this.runs.get(accepted.runId);
       if (live !== undefined) return this.withCapacity(live.manager.snapshot());
@@ -2948,7 +2949,7 @@ export class IsolatedAgentService implements AgentController {
       timer.unref();
       live.deadlineTimers.push(timer);
     };
-    if (deadline.closureAt < deadline.pauseAt)
+    if (deadline.startedAt < deadline.closureAt && deadline.closureAt < deadline.pauseAt)
       schedule(
         deadline.closureAt,
         'closure',

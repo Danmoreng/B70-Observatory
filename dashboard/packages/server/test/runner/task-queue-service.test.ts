@@ -223,11 +223,22 @@ describe('task queue service', () => {
     expect(launch).not.toHaveBeenCalled();
   });
 
-  it('stores work after 22:45 but starts no work before the next working day', async () => {
+  it('starts queued work after 22:45', async () => {
     const { service, store, health } = fixture();
     const launch = captureLaunch(service, store);
     health.mockImplementation(async () => new Response('ok'));
     vi.setSystemTime(new Date('2026-11-12T21:46:00Z'));
+    expect((await service.start({ name: 'Late task', task: 'Late task' })).status).toBe('queued');
+    await service.resumeDurableWork();
+    expect(launch).toHaveBeenCalledTimes(1);
+    expect(store.occupiedRunCount()).toBe(1);
+  });
+
+  it('stores work during the checkpoint window for the next working day', async () => {
+    const { service, store, health } = fixture();
+    const launch = captureLaunch(service, store);
+    health.mockImplementation(async () => new Response('ok'));
+    vi.setSystemTime(new Date('2026-11-12T21:54:30Z'));
     expect((await service.start({ name: 'Tomorrow', task: 'Tomorrow' })).status).toBe('queued');
     await service.resumeDurableWork();
     expect(health).not.toHaveBeenCalled();

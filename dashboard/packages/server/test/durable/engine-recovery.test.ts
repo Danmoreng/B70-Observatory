@@ -142,3 +142,23 @@ it('checkpoints an in-flight generation at the supplied deadline', async () => {
     await rm(f.root, { recursive: true, force: true });
   }
 }, 20_000);
+
+it('starts a real durable turn after 22:45 and checkpoints it at the daily boundary', async () => {
+  const f = await fixture(20);
+  vi.setSystemTime(new Date('2026-11-12T21:54:29Z'));
+  const onPaused = vi.fn();
+  const manager = new DurableAgentManager({ ...f.options, onPaused });
+  try {
+    await manager.start({ task: 'Do the effect, then finish.' });
+    await vi.waitFor(() => expect(f.faux.state.callCount).toBe(2));
+    expect(onPaused).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1_000);
+    await vi.waitFor(() => expect(onPaused).toHaveBeenCalledExactlyOnceWith(false));
+    await expect(manager.start({ task: 'Too late' })).rejects.toThrow(/22:54:30/);
+    expect(f.effect).toHaveBeenCalledOnce();
+  } finally {
+    await manager.close();
+    vi.useRealTimers();
+    await rm(f.root, { recursive: true, force: true });
+  }
+}, 20_000);

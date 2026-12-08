@@ -42,7 +42,7 @@ import { validateAgentImage } from '@observatory/runner';
 import { readWorkspaceInstructions } from './instructions.js';
 import { createDashboardTools, sandboxToolCall } from './tools.js';
 import { createSubagentTools } from './subagents.js';
-import { agentRunDeadline, assertMayStartWork } from './working-hours.js';
+import { agentRunDeadline, assertMayStartAgentRun } from './working-hours.js';
 import { ENGINE_RECOVERY_MS, ENGINE_RETRY_POLICY } from './model-recovery.js';
 
 const MAX_TEXT = 262_144;
@@ -195,7 +195,7 @@ export class DurableAgentManager {
     return () => this.listeners.delete(listener);
   }
   async start(input: StartAgentRunRequest): Promise<AgentRunSnapshot> {
-    assertMayStartWork();
+    assertMayStartAgentRun();
     const pauseAt =
       this.options.pauseAt ?? agentRunDeadline(new Date(), input.durationMinutes).pauseAt;
     await mkdir(dirname(this.options.storagePath), { recursive: true, mode: 0o700 });

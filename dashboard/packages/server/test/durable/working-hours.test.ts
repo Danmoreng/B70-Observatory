@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   agentRunDeadline,
+  assertMayStartAgentRun,
   assertMayStartWork,
   berlinMinutes,
   remainingWorkSeconds,
@@ -14,6 +15,14 @@ describe('PC-wide agent working hours', () => {
       expect(berlinMinutes(before)).toBe(22 * 60 + 44);
       expect(() => assertMayStartWork(before)).not.toThrow();
       expect(() => assertMayStartWork(new Date(before.getTime() + 60_000))).toThrow(/22:45/);
+    }
+  );
+  it.each(['2026-10-22T20:54:29Z', '2026-12-22T21:54:29Z'])(
+    'allows a late agent run until the checkpoint window: %s',
+    (time) => {
+      const before = new Date(time);
+      expect(() => assertMayStartAgentRun(before)).not.toThrow();
+      expect(() => assertMayStartAgentRun(new Date(before.getTime() + 1_000))).toThrow(/22:54:30/);
     }
   );
   it('reports the remaining time until the daily boundary', () => {

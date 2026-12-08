@@ -37,6 +37,17 @@ function dailyDeadline(now: Date): number {
   return evening.getTime() + (22 * 60 + 55 - berlinMinutes(evening)) * 60_000;
 }
 
+const CHECKPOINT_GRACE_MS = 30_000;
+
+export function mayStartAgentRun(now = new Date()): boolean {
+  return now.getTime() < dailyDeadline(now) - CHECKPOINT_GRACE_MS;
+}
+
+export function assertMayStartAgentRun(now = new Date()): void {
+  if (!mayStartAgentRun(now))
+    throw new Error('Agent runs cannot start during the daily checkpoint window from 22:54:30.');
+}
+
 export function secondsUntil(at: number, now = Date.now()): number {
   return Math.max(1, Math.ceil((at - now) / 1000));
 }
@@ -52,7 +63,7 @@ export function agentRunDeadline(
   const startedAt = started.getTime();
   const dailyEnd = dailyDeadline(started);
   // Leave the Durable manager time to checkpoint before the sandbox is shut down.
-  const dailyPauseAt = dailyEnd - 30_000;
+  const dailyPauseAt = dailyEnd - CHECKPOINT_GRACE_MS;
   const budgetEnd = startedAt + durationMinutes * 60_000;
   const pauseAt = Math.min(budgetEnd, dailyPauseAt);
   return {
