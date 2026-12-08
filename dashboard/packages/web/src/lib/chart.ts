@@ -115,6 +115,8 @@ export function chartOption(
         const points = Array.isArray(params) ? params : [params];
         const data = points[0]?.value;
         if (!Array.isArray(data) || typeof data[0] !== 'number') return '';
+        if (!points.some(({ value }) => Array.isArray(value) && typeof value[1] === 'number'))
+          return '';
         const time = to - from > 60 * 60_000 ? formatTimestamp(data[0]) : formatClock(data[0]);
         const rows = points.flatMap((point) => {
           const item = series.find((entry) => entry.key === point.seriesId);
@@ -231,7 +233,7 @@ export function chartOption(
         ...(idx === 0 ? { areaStyle: areaGradient(s.color) } : {}),
         emphasis: { focus: 'series' as const },
       })),
-      ...(requestPhases.length
+      ...(requestWindow
         ? [
             {
               id: 'selected-request',
@@ -239,6 +241,20 @@ export function chartOption(
               silent: true,
               data: [],
               tooltip: { show: false },
+              markLine: {
+                silent: true,
+                label: { show: false },
+                symbol: 'none' as const,
+                lineStyle: {
+                  color: 'rgba(125, 211, 252, 0.72)',
+                  width: 1.5,
+                  type: 'dashed' as const,
+                },
+                data:
+                  requestWindow.start >= from && requestWindow.start <= to
+                    ? [{ xAxis: requestWindow.start }]
+                    : [],
+              },
               markArea: {
                 silent: true,
                 label: { show: false },

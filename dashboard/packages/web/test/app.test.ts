@@ -321,10 +321,17 @@ describe('M5B dashboard and review regressions', () => {
     latestSource().emitHealth(VALID_PAYLOAD);
     latestSource().emitTelemetry({ ...TELEMETRY_OK, timestamp: new Date().toISOString() });
     await settle();
-    const before = structuredClone(wrapper.findComponent(TimeChart).props('series'));
+    const tokenSamples = () =>
+      wrapper
+        .findAllComponents(TimeChart)
+        .find((chart) => chart.props('title') === 'Token throughput')!
+        .props('series')
+        .map((series) => series.points.filter(([, value]) => value !== null));
+    const before = tokenSamples();
+    expect(before.flat().length).toBeGreaterThan(0);
     latestSource().emitSystem({ ...SYSTEM_OK, timestamp: new Date().toISOString() });
     await settle();
-    expect(wrapper.findComponent(TimeChart).props('series')).toEqual(before);
+    expect(tokenSamples()).toEqual(before);
     wrapper.unmount();
   });
 

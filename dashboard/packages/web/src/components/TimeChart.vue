@@ -9,6 +9,7 @@ import {
   LegendComponent,
   DataZoomComponent,
   MarkAreaComponent,
+  MarkLineComponent,
 } from 'echarts/components';
 import VChart from 'vue-echarts';
 import 'vue-echarts/style.css';
@@ -23,6 +24,7 @@ use([
   LegendComponent,
   DataZoomComponent,
   MarkAreaComponent,
+  MarkLineComponent,
 ]);
 const props = defineProps<{
   title: string;

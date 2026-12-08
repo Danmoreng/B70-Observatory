@@ -69,6 +69,11 @@ function close(): void {
   closeDetail();
   opener?.focus();
 }
+function requestDuration(value: number | undefined): string {
+  return value !== undefined && value < 1000
+    ? `${formatInteger(value)} ms`
+    : formatMsAsSeconds(value);
+}
 </script>
 
 <template>
@@ -185,11 +190,11 @@ function close(): void {
           </div>
           <div>
             <dt>{{ t('requests.firstToken') }}</dt>
-            <dd>{{ formatMsAsSeconds(detail.ttftMs) }}</dd>
+            <dd>{{ requestDuration(detail.ttftMs) }}</dd>
           </div>
           <div>
             <dt>{{ t('requests.totalDuration') }}</dt>
-            <dd>{{ formatMsAsSeconds(detail.durationMs) }}</dd>
+            <dd>{{ requestDuration(detail.durationMs) }}</dd>
           </div>
         </dl>
         <h3>{{ t('requests.lifecycle') }}</h3>
@@ -222,7 +227,11 @@ function close(): void {
           </tr>
         </thead>
         <tbody>
-          <tr v-for="item in items" :key="item.id">
+          <tr
+            v-for="item in items"
+            :key="item.id"
+            :class="{ 'request-selected': selectedId === item.id }"
+          >
             <td class="numeric">
               {{
                 minutes === 1440
@@ -246,8 +255,8 @@ function close(): void {
                 <span>{{ t(`requests.origin.${item.origin}`) }} · {{ item.id.slice(0, 8) }}</span>
               </button>
             </td>
-            <td class="numeric">{{ formatMsAsSeconds(item.ttftMs) }}</td>
-            <td class="numeric">{{ formatMsAsSeconds(item.durationMs) }}</td>
+            <td class="numeric">{{ requestDuration(item.ttftMs) }}</td>
+            <td class="numeric">{{ requestDuration(item.durationMs) }}</td>
             <td class="numeric">
               {{ formatInteger(item.promptTokens) }} / {{ formatInteger(item.completionTokens) }}
             </td>

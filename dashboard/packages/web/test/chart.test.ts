@@ -276,6 +276,16 @@ describe('ECharts time series', () => {
       [5000, 2],
       [10_000, null],
     ]);
+    expect(mergePoints(history, [[9000, 0]], 0, 10_000, 5, 'max')).toEqual([
+      [0, null],
+      [5000, 2],
+      [9000, 0],
+      [10_000, null],
+    ]);
+    expect(mergePoints(history, [[5000, 0]], 4999, 9000, 5, 'max')).toEqual([
+      [0, null],
+      [5000, 2],
+    ]);
     const option = chartOption(
       [{ key: 'requests', label: 'Running', unit: 'count', color: '#14b8a6', points: [[5000, 2]] }],
       1000,

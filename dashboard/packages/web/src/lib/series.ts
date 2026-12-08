@@ -154,8 +154,17 @@ export function mergePoints(
   const result: TimePoint[] = [];
   for (let time = Math.floor(from / width) * width; time <= to; time += width) {
     const exact = liveBuckets.get(time);
-    if (exact?.length) result.push(...exact);
-    else result.push([time, buckets.get(time) ?? null]);
+    const stored = buckets.get(time);
+    const start = Math.max(time, from);
+    if (!exact?.length) result.push(stored === undefined ? [time, null] : [start, stored]);
+    else if (
+      aggregate === 'max' &&
+      stored !== undefined &&
+      !exact.some(([, value]) => value !== null && value >= stored)
+    ) {
+      // On reconnect, the latest live value can be the idle sample that followed a burst.
+      result.push([start, stored], ...exact.filter(([at]) => at > start));
+    } else result.push(...exact);
   }
   return result;
 }

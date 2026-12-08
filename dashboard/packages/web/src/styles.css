@@ -795,6 +795,9 @@ textarea {
   top: 0;
   background: var(--panel);
 }
+.request-selected td {
+  background: var(--accent-soft);
+}
 table {
   border-collapse: collapse;
   width: 100%;
