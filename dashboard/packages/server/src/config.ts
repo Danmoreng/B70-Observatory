@@ -134,6 +134,12 @@ export const ServerConfigSchema = z
       .max(1024)
       .refine((v) => !v.includes('\0'))
       .optional(),
+    speechLiveExecutable: z
+      .string()
+      .startsWith('/')
+      .max(1024)
+      .refine((v) => !v.includes('\0'))
+      .optional(),
     speechModel: z
       .string()
       .startsWith('/')
@@ -291,6 +297,12 @@ export const ServerConfigSchema = z
         path: ['speechModel'],
         message: 'Speech executable and model must be configured together.',
       });
+    if (value.speechLiveExecutable !== undefined && value.speechModel === undefined)
+      context.addIssue({
+        code: 'custom',
+        path: ['speechLiveExecutable'],
+        message: 'Live dictation requires a speech model.',
+      });
     if (value.mode === 'development' && !LOOPBACK_HOSTS.has(value.host)) {
       context.addIssue({
         code: 'custom',
@@ -326,6 +338,7 @@ export const ServerConfigSchema = z
 export type ServerConfig = z.infer<typeof ServerConfigSchema>;
 
 export interface ServerEnv {
+  OBSERVATORY_SPEECH_LIVE_EXECUTABLE?: string;
   OBSERVATORY_MODE?: string;
   OBSERVATORY_HOST?: string;
   OBSERVATORY_PORT?: string;
@@ -380,6 +393,7 @@ export function loadServerConfig(env: ServerEnv = {}): ServerConfig {
     comfyUrl: env.OBSERVATORY_COMFY_URL,
     mode: env.OBSERVATORY_MODE ?? DEFAULTS.mode,
     speechExecutable: env.OBSERVATORY_SPEECH_EXECUTABLE,
+    speechLiveExecutable: env.OBSERVATORY_SPEECH_LIVE_EXECUTABLE,
     speechModel: env.OBSERVATORY_SPEECH_MODEL,
     host: env.OBSERVATORY_HOST ?? DEFAULTS.host,
     port: env.OBSERVATORY_PORT ?? String(DEFAULTS.port),

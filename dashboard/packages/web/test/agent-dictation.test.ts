@@ -4,9 +4,12 @@ import AgentDictation from '../src/components/agent/AgentDictation.vue';
 import { notifications } from '../src/composables/useNotifications.js';
 
 const api = vi.hoisted(() => ({
-  status: vi.fn(async () => ({ available: true })),
+  status: vi.fn(async (): Promise<{ available: boolean; live?: true }> => ({ available: true })),
   transcribe: vi.fn(async () => 'Gesprochener Text.'),
+  prepareLive:
+    vi.fn<(onText: (text: string) => void) => { start: () => void; close: () => void }>(),
 }));
+vi.mock('../src/lib/live-dictation.js', () => ({ prepareLiveDictation: api.prepareLive }));
 vi.mock('../src/lib/api.js', () => ({
   fetchSpeechStatus: api.status,
   transcribeSpeech: api.transcribe,
@@ -110,6 +113,29 @@ it('records only after a tap and emits editable text after stopping', async () =
   expect(api.transcribe).toHaveBeenCalledWith(expect.any(Blob), expect.any(AbortSignal));
   expect(wrapper.emitted('transcript')).toEqual([['Gesprochener Text.']]);
   expect(wrapper.emitted('busy')?.at(-1)).toEqual([false]);
+  wrapper.unmount();
+});
+
+it('emits interim text during recording and keeps it separate from the final draft', async () => {
+  microphone();
+  api.status.mockResolvedValueOnce({ available: true, live: true });
+  const close = vi.fn();
+  api.prepareLive.mockImplementationOnce((onText) => ({
+    start: () => onText('Live-Entwurf'),
+    close,
+  }));
+  const wrapper = mount(AgentDictation, { props: { livePreview: true } });
+  await flushPromises();
+  await wrapper.get('button').trigger('click');
+  await flushPromises();
+  expect(wrapper.emitted('preview')).toEqual([['Live-Entwurf']]);
+  expect(wrapper.emitted('transcript')).toBeUndefined();
+  expect(api.transcribe).not.toHaveBeenCalled();
+  await wrapper.get('button').trigger('click');
+  await flushPromises();
+  expect(close).toHaveBeenCalledTimes(1);
+  expect(wrapper.emitted('transcript')).toEqual([['Gesprochener Text.']]);
+  expect(wrapper.emitted('preview')?.at(-1)).toEqual(['']);
   wrapper.unmount();
 });
 it('releases a late permission grant when the task is closed', async () => {

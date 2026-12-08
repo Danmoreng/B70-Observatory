@@ -1,11 +1,27 @@
 import type { FastifyInstance } from 'fastify';
-import { SpeechInputSchema } from '@observatory/contracts';
+import {
+  SpeechInputSchema,
+  SpeechLiveChunkSchema,
+  SpeechLiveSessionSchema,
+  SpeechLiveStartSchema,
+} from '@observatory/contracts';
 import { SpeechAudioError, SpeechBusyError, type SpeechTranscriber } from './service.js';
+import { LiveSpeechExpired, type LiveSpeech } from './live.js';
 
-export function registerSpeechRoutes(app: FastifyInstance, speech?: SpeechTranscriber): void {
+export function registerSpeechRoutes(
+  app: FastifyInstance,
+  speech?: SpeechTranscriber,
+  live?: LiveSpeech
+): void {
   app.get('/api/speech/status', async (_request, reply) => {
     reply.header('cache-control', 'no-store');
-    return { available: speech?.available() ?? false, device: 'cpu', maxSeconds: 120 };
+    const available = speech?.available() ?? false;
+    return {
+      available,
+      device: 'cpu',
+      maxSeconds: 120,
+      ...(available && live?.available() ? { live: true } : {}),
+    };
   });
   app.post('/api/speech/transcribe', { bodyLimit: 12 * 1024 * 1024 }, async (request, reply) => {
     reply.header('cache-control', 'no-store');
@@ -51,5 +67,40 @@ export function registerSpeechRoutes(app: FastifyInstance, speech?: SpeechTransc
       reply.raw.removeListener('close', disconnected);
     }
   });
-  app.addHook('onClose', async () => speech?.close());
+  if (live) {
+    app.post('/api/speech/live', { bodyLimit: 256 }, async (request, reply) => {
+      reply.header('cache-control', 'no-store');
+      const input = SpeechLiveStartSchema.safeParse(request.body);
+      if (!input.success) return reply.code(400).send();
+      if (!speech?.available() || !live.available()) return reply.code(503).send();
+      try {
+        return { id: live.start(input.data.language) };
+      } catch (error) {
+        return reply.code(error instanceof SpeechBusyError ? 429 : 503).send();
+      }
+    });
+    app.post('/api/speech/live/:id', { bodyLimit: 86_000 }, async (request, reply) => {
+      reply.header('cache-control', 'no-store');
+      const params = SpeechLiveSessionSchema.safeParse(request.params);
+      const input = SpeechLiveChunkSchema.safeParse(request.body);
+      if (!params.success || !input.success) return reply.code(400).send();
+      try {
+        return { text: live.append(params.data.id, input.data.data) };
+      } catch (error) {
+        if (error instanceof LiveSpeechExpired) return reply.code(404).send();
+        if (error instanceof SpeechBusyError) return reply.code(429).send();
+        return reply.code(error instanceof SpeechAudioError ? 400 : 503).send();
+      }
+    });
+    app.delete('/api/speech/live/:id', async (request, reply) => {
+      const params = SpeechLiveSessionSchema.safeParse(request.params);
+      if (!params.success) return reply.code(400).send();
+      live.stop(params.data.id);
+      return reply.code(204).send();
+    });
+  }
+  app.addHook('onClose', async () => {
+    live?.stop();
+    speech?.close();
+  });
 }

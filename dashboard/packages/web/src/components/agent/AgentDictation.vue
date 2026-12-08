@@ -4,9 +4,14 @@ import { fetchSpeechStatus, transcribeSpeech } from '../../lib/api.js';
 import { t } from '../../lib/i18n.js';
 import AppIcon from '../AppIcon.vue';
 import { useNotification } from '../../composables/useNotifications.js';
+import { prepareLiveDictation } from '../../lib/live-dictation.js';
 
-const props = defineProps<{ disabled?: boolean; compact?: boolean }>();
-const emit = defineEmits<{ transcript: [text: string]; busy: [value: boolean] }>();
+const props = defineProps<{ disabled?: boolean; compact?: boolean; livePreview?: boolean }>();
+const emit = defineEmits<{
+  transcript: [text: string];
+  preview: [text: string];
+  busy: [value: boolean];
+}>();
 const secure = globalThis.isSecureContext === true;
 const supported =
   !!globalThis.navigator?.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined';
@@ -54,14 +59,19 @@ let chunks: Blob[] = [];
 let bytes = 0;
 let generation = 0;
 let request: AbortController | undefined;
+let liveAvailable = false;
+let live: ReturnType<typeof prepareLiveDictation>;
 function releaseMic(): void {
   clearTimeout(timer);
+  live?.close();
+  live = undefined;
   stream?.getTracks().forEach((track) => track.stop());
   stream = undefined;
 }
 function reset(): void {
   releaseMic();
   phase.value = 'idle';
+  emit('preview', '');
   emit('busy', false);
 }
 async function finish(current: number): Promise<void> {
@@ -101,6 +111,11 @@ async function toggle(): Promise<void> {
   phase.value = 'permission';
   error.value = '';
   emit('busy', true);
+  if (props.livePreview && liveAvailable) {
+    live = prepareLiveDictation((text) => {
+      if (current === generation && phase.value === 'recording') emit('preview', text);
+    });
+  }
   try {
     const acquired = await navigator.mediaDevices.getUserMedia({ audio: true });
     if (current !== generation) {
@@ -135,6 +150,7 @@ async function toggle(): Promise<void> {
     };
     recorder.start(1000);
     phase.value = 'recording';
+    void live?.start(acquired);
     timer = setTimeout(() => {
       if (recorder?.state === 'recording') recorder.stop();
     }, 119_000);
@@ -152,6 +168,7 @@ async function checkSpeech() {
     const status = await fetchSpeechStatus();
     if (current === generation) {
       available.value = status.available;
+      liveAvailable = status.live === true;
       if (available.value) error.value = '';
     }
   } catch {
@@ -172,6 +189,7 @@ onUnmounted(() => {
   }
   chunks = [];
   releaseMic();
+  emit('preview', '');
   emit('busy', false);
 });
 </script>
