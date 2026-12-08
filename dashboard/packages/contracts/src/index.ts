@@ -1842,9 +1842,21 @@ export const SpeechStatusSchema = z
     available: z.boolean(),
     device: z.literal('cpu'),
     maxSeconds: z.literal(120),
+    live: z.literal(true).optional(),
   })
   .strict();
 export const SpeechResultSchema = z.object({ text: z.string().max(16_384) }).strict();
+export const SpeechLiveStartSchema = z.object({ language: z.enum(['de-DE', 'en-US']) }).strict();
+export const SpeechLiveSessionSchema = z.object({ id: z.string().uuid() }).strict();
+export const SpeechLiveChunkSchema = z
+  .object({
+    data: z
+      .string()
+      .min(4)
+      .max(85_336)
+      .regex(/^[A-Za-z0-9+/]+={0,2}$/),
+  })
+  .strict();
 
 export * from './memory.js';
 

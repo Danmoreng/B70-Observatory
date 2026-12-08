@@ -1,15 +1,18 @@
 import { describe, expect, it, vi } from 'vitest';
+import { randomUUID } from 'node:crypto';
 import { buildApp } from '../src/app.js';
 import { loadServerConfig } from '../src/config.js';
 import { SpeechBusyError, type SpeechTranscriber } from '../src/speech/service.js';
+import type { LiveSpeech } from '../src/speech/live.js';
 
 const input = { data: 'UklGRg==', mimeType: 'audio/mp4', language: 'de-DE' };
-function setup(speech?: SpeechTranscriber, lan = false) {
+function setup(speech?: SpeechTranscriber, lan = false, liveSpeech?: LiveSpeech) {
   return buildApp({
     version: 'test',
     loggerLevel: 'silent',
     config: loadServerConfig(),
     speech,
+    liveSpeech,
     ...(lan
       ? {
           auth: {
@@ -118,5 +121,57 @@ describe('local CPU dictation', () => {
         OBSERVATORY_SPEECH_MODEL: '/model.gguf',
       })
     ).toThrow();
+  });
+  it('enforces same-origin live PCM requests and keeps final transcription separate', async () => {
+    const id = randomUUID();
+    const live = {
+      available: () => true,
+      start: vi.fn(() => id),
+      append: vi.fn(() => 'Vorschau'),
+      stop: vi.fn(),
+    };
+    const speech = recognizer();
+    const app = setup(speech, true, live);
+    try {
+      expect((await app.inject('/api/speech/status')).json()).toMatchObject({ live: true });
+      const headers = { host: 'observatory.test', origin: 'http://observatory.test' };
+      const start = {
+        method: 'POST' as const,
+        url: '/api/speech/live',
+        headers,
+        payload: { language: 'de-DE' },
+      };
+      expect(
+        (await app.inject({ ...start, headers: { origin: 'https://unrelated.example' } }))
+          .statusCode
+      ).toBe(403);
+      expect((await app.inject(start)).json()).toEqual({ id });
+      const chunk = {
+        method: 'POST' as const,
+        url: `${start.url}/${id}`,
+        headers,
+        payload: { data: 'AAAAAA==' },
+      };
+      expect((await app.inject({ ...chunk, payload: { data: '*' } })).statusCode).toBe(400);
+      expect((await app.inject(chunk)).json()).toEqual({ text: 'Vorschau' });
+      expect(live.append).toHaveBeenCalledExactlyOnceWith(id, chunk.payload.data);
+      expect(speech.transcribe).not.toHaveBeenCalled();
+      expect((await app.inject({ method: 'DELETE', url: chunk.url, headers })).statusCode).toBe(
+        204
+      );
+      expect(live.stop).toHaveBeenCalledWith(id);
+      expect(
+        (
+          await app.inject({
+            method: 'POST',
+            url: '/api/speech/transcribe',
+            payload: input,
+            headers,
+          })
+        ).json()
+      ).toEqual({ text: 'Ein Test.' });
+    } finally {
+      await app.close();
+    }
   });
 });

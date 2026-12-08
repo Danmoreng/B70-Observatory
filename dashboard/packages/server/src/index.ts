@@ -20,6 +20,7 @@ import { readGpuHelperSnapshot } from './telemetry/gpu-helper-client.js';
 import { collectGpuValues } from './telemetry/gpu-sources.js';
 import { RunnerAgentClient } from './agent/runner-client.js';
 import { createSpeechTranscriber } from './speech/service.js';
+import { createLiveSpeech } from './speech/live.js';
 import { createEngineServiceController } from './engine/service.js';
 import { GpuScheduler } from './engine/gpu-scheduler.js';
 import { createGpuSwitch, textUnits } from './engine/switcher.js';
@@ -193,6 +194,10 @@ export async function main(): Promise<void> {
     speech:
       config.speechExecutable && config.speechModel
         ? createSpeechTranscriber(config.speechExecutable, config.speechModel)
+        : undefined,
+    liveSpeech:
+      config.speechLiveExecutable && config.speechModel
+        ? createLiveSpeech(config.speechLiveExecutable, config.speechModel)
         : undefined,
     engineService:
       config.mode === 'lan'

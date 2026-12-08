@@ -3,6 +3,7 @@ import type { Studio } from './engine/studio.js';
 import type { EngineMetrics } from '@observatory/contracts';
 import { registerSpeechRoutes } from './speech/routes.js';
 import type { SpeechTranscriber } from './speech/service.js';
+import type { LiveSpeech } from './speech/live.js';
 import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import type { DatabaseSync } from 'node:sqlite';
@@ -85,6 +86,7 @@ export interface AppOptions {
   agent?: AgentController;
   engineService?: EngineServiceController;
   speech?: SpeechTranscriber;
+  liveSpeech?: LiveSpeech;
   /** Absolute path of the built Vue app. When set, Fastify serves it same-origin. */
   webRoot?: string;
 }
@@ -223,7 +225,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
   // without Agent configuration from a network failure.
   registerAgentRoutes(app, options.agent);
   registerEngineRoutes(app, options.engineService);
-  registerSpeechRoutes(app, options.speech);
+  registerSpeechRoutes(app, options.speech, options.liveSpeech);
 
   if (options.webRoot !== undefined) {
     app.register(fastifyStatic, {

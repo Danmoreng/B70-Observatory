@@ -42,6 +42,8 @@ const loading = ref(true);
 const sending = ref(false);
 const stopping = ref(false);
 const dictating = ref(false);
+const dictationPreview = ref('');
+const dictationPreviewElement = ref<HTMLElement>();
 const choosingImages = ref(false);
 const error = ref('');
 const transcriptElement = ref<HTMLElement>();
@@ -49,6 +51,11 @@ const composerElement = ref<HTMLElement>();
 const composerHeight = ref(0);
 const draft = ref('');
 const inputImages = shallowRef<AgentInputImage[]>([]);
+watch(dictationPreview, async () => {
+  await nextTick();
+  const element = dictationPreviewElement.value;
+  if (element) element.scrollTop = element.scrollHeight;
+});
 const workspace = computed(() => sessions.value.find((item) => item.chatScope === 'workspace'));
 const archives = computed(() => sessions.value.filter((item) => item.chatScope !== 'workspace'));
 const chatId = computed(() =>
@@ -496,6 +503,10 @@ onUnmounted(() => {
     </div>
     <form v-if="!archived" ref="composerElement" class="chat-composer" @submit.prevent="submit">
       <p v-if="error" class="chat-error" role="alert">{{ error }}</p>
+      <div v-if="dictationPreview" class="chat-dictation-preview">
+        <small>{{ t('speech.livePreview') }}</small>
+        <p ref="dictationPreviewElement" role="status">{{ dictationPreview }}</p>
+      </div>
       <AgentImageAttachments
         v-if="inputImages.length"
         :images="inputImages"
@@ -523,8 +534,10 @@ onUnmounted(() => {
         />
         <AgentDictation
           compact
+          live-preview
           :disabled="sending"
           @busy="dictating = $event"
+          @preview="dictationPreview = $event"
           @transcript="draft = [draft.trim(), $event].filter(Boolean).join(' ')"
         />
         <button v-if="active" class="quiet-button" type="button" :disabled="stopping" @click="stop">
@@ -739,6 +752,20 @@ onUnmounted(() => {
 .chat-actions .app-icon {
   width: 15px;
   height: 15px;
+}
+.chat-dictation-preview {
+  grid-column: 1 / -1;
+  min-width: 0;
+  padding: 0.4rem 0.65rem;
+  border-inline-start: 2px solid var(--ok);
+  color: var(--text-muted);
+}
+.chat-dictation-preview p {
+  max-height: 6rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  margin: 0.15rem 0 0;
+  color: var(--text);
 }
 @media (max-width: 440px) {
   .chat-composer {
