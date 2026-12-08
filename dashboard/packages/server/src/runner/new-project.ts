@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import type { AgentProject, CreateAgentProjectRequest } from '@observatory/contracts';
 import { AgentControlError } from '../agent/manager.js';
 import type { AgentTaskStore } from './task-store.js';
@@ -78,6 +78,19 @@ createServer(async (request, response) => {
 }).listen(Number(process.env.PORT ?? 3000), '127.0.0.1', () => console.log('App ready'));
 `;
 
+type NewProjectInput =
+  | CreateAgentProjectRequest
+  | (Omit<CreateAgentProjectRequest, 'source'> & {
+      source: {
+        kind: 'task-baseline';
+        repositoryPath: string;
+        revision: string;
+        workdir: AgentProject['workdir'];
+        editPaths: AgentProject['editPaths'];
+        checks: AgentProject['checks'];
+      };
+    });
+
 export class NewProjectFactory {
   private readonly pending = new Map<string, Promise<AgentProject>>();
   constructor(
@@ -85,7 +98,7 @@ export class NewProjectFactory {
     private readonly tasks: AgentTaskStore
   ) {}
 
-  create(input: CreateAgentProjectRequest): Promise<AgentProject> {
+  create(input: NewProjectInput): Promise<AgentProject> {
     const digest = createHash('sha256').update(JSON.stringify(input)).digest('hex');
     // Serialize by key; differing concurrent payloads are checked on disk.
     const pendingKey = input.idempotencyKey;
@@ -102,7 +115,8 @@ export class NewProjectFactory {
     return operation;
   }
 
-  private async prepare(input: CreateAgentProjectRequest, digest: string): Promise<AgentProject> {
+  private async prepare(input: NewProjectInput, digest: string): Promise<AgentProject> {
+    const source = input.source;
     await mkdir(this.root, { recursive: true, mode: 0o700 });
     const directory = join(this.root, input.idempotencyKey);
     const repositoryPath = join(directory, 'repository');
@@ -121,14 +135,34 @@ export class NewProjectFactory {
       await mkdir(directory, { mode: 0o700 });
       await writeFile(marker, digest, { flag: 'wx', mode: 0o600 });
       try {
-        if (input.source.kind === 'github') {
+        if (source.kind === 'task-baseline') {
+          if (!isAbsolute(source.repositoryPath) || !/^[0-9a-f]{40}$/.test(source.revision))
+            throw new AgentControlError('protocol', 'Invalid task baseline.');
+          await mkdir(repositoryPath, { mode: 0o700 });
+          await git(['init', '-q', '-b', 'main', repositoryPath]);
+          // A shallow fetch copies the recorded commit, without the source checkout or its config.
+          await git([
+            '-C',
+            repositoryPath,
+            '-c',
+            'protocol.file.allow=always',
+            'fetch',
+            '--depth=1',
+            '--no-tags',
+            '--no-recurse-submodules',
+            '--',
+            source.repositoryPath,
+            source.revision,
+          ]);
+          await git(['-C', repositoryPath, 'checkout', '-q', '-B', 'main', 'FETCH_HEAD']);
+        } else if (source.kind === 'github') {
           await git([
             'clone',
             '--depth=1',
             '--single-branch',
             '--no-checkout',
             '--',
-            input.source.url,
+            source.url,
             repositoryPath,
           ]);
           await git(['-C', repositoryPath, 'checkout', '-q', '-B', 'main', 'HEAD']);
@@ -165,14 +199,18 @@ export class NewProjectFactory {
         await git(['-C', repositoryPath, 'config', 'user.email', 'local-agent@b70.invalid']);
         await git(['-C', repositoryPath, 'config', 'core.hooksPath', '/dev/null']);
         await git(['-C', repositoryPath, 'config', 'commit.gpgSign', 'false']);
-        if (input.source.kind === 'app') {
+        if (source.kind === 'app') {
           await git(['-C', repositoryPath, 'add', '.']);
           await git(['-C', repositoryPath, 'commit', '-qm', 'Initialize local application']);
         }
-        await writeFile(join(directory, 'source-kind'), input.source.kind, {
-          flag: 'wx',
-          mode: 0o600,
-        });
+        await writeFile(
+          join(directory, 'source-kind'),
+          source.kind === 'github' ? 'github' : 'app',
+          {
+            flag: 'wx',
+            mode: 0o600,
+          }
+        );
         await writeFile(join(directory, 'ready'), digest, { flag: 'wx', mode: 0o600 });
       } catch (error) {
         await rm(directory, { recursive: true, force: true });
@@ -183,9 +221,14 @@ export class NewProjectFactory {
       name: input.name,
       repositoryPath,
       targetBranch: 'main',
-      workdir: '.',
-      editPaths: ['.'],
-      checks: input.source.kind === 'app' ? MANAGED_APP_CHECKS : [],
+      workdir: source.kind === 'task-baseline' ? source.workdir : '.',
+      editPaths: source.kind === 'task-baseline' ? source.editPaths : ['.'],
+      checks:
+        source.kind === 'task-baseline'
+          ? source.checks
+          : source.kind === 'app'
+            ? MANAGED_APP_CHECKS
+            : [],
     });
   }
 }

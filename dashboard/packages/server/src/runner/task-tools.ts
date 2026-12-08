@@ -27,6 +27,7 @@ export function taskCreationTools(binding: {
   create: (request: StartAgentRunRequest) => Promise<AgentRunSnapshot>;
   taskIdForRun: (runId: string) => string;
   getAttachment?: (attachmentId: string) => { name: string; data: Buffer };
+  getTaskAttachment?: (taskId: string, attachmentId: string) => { name: string; data: Buffer };
 }): ToolRegistration[] {
   return [
     defineTool({
@@ -39,6 +40,11 @@ export function taskCreationTools(binding: {
         ...(binding.getAttachment
           ? [
               'To hand off existing images or files, supply attachmentIds from list_chat_attachments. The task gets the original bytes as read-only files under /task-inputs.',
+            ]
+          : []),
+        ...(binding.getTaskAttachment
+          ? [
+              'To use files from another task, supply its attachmentTaskId and attachmentIds from list_task_attachments. To repeat a task with its original instructions and inputs, use repeat_task.',
             ]
           : []),
       ].join(' '),
@@ -55,6 +61,9 @@ export function taskCreationTools(binding: {
               ),
             }
           : {}),
+        ...(binding.getTaskAttachment
+          ? { attachmentTaskId: opt(str({ minLength: 36, maxLength: 36 })) }
+          : {}),
       }),
       executionMode: 'sequential',
       replay: 'safe',
@@ -64,10 +73,18 @@ export function taskCreationTools(binding: {
         const projectId = binding.projectId ?? args.projectId;
         if (!name || !request || typeof projectId !== 'string' || !projectId)
           throw new Error('A project ID, name and instructions are required.');
-        const getAttachment = binding.getAttachment;
+        const attachmentTaskId =
+          typeof args.attachmentTaskId === 'string' ? args.attachmentTaskId : undefined;
+        const getTaskAttachment = binding.getTaskAttachment;
+        const getAttachment =
+          attachmentTaskId && getTaskAttachment
+            ? (id: string) => getTaskAttachment(attachmentTaskId, id)
+            : binding.getAttachment;
         const attachmentIds = Array.isArray(args.attachmentIds)
           ? [...new Set<string>(args.attachmentIds)]
           : [];
+        if (attachmentTaskId && attachmentIds.length === 0)
+          throw new Error('Provide attachment IDs from the selected task.');
         const files = getAttachment
           ? attachmentIds.map((id) => {
               const file = getAttachment(id);
@@ -82,7 +99,14 @@ export function taskCreationTools(binding: {
             : request;
         const idempotencyKey = toolRequestId(
           binding.projectId === undefined
-            ? [binding.turnId ?? binding.taskId, projectId, name, task, ...attachmentIds]
+            ? [
+                binding.turnId ?? binding.taskId,
+                projectId,
+                name,
+                task,
+                ...attachmentIds,
+                ...(attachmentTaskId ? [attachmentTaskId] : []),
+              ]
             : [binding.turnId ?? binding.taskId, name, task]
         );
         const snapshot = await binding.create({
@@ -117,6 +141,13 @@ function toolData(value: unknown) {
   return { output: [{ type: 'text' as const, text: JSON.stringify(value) }] };
 }
 
+export type RepeatTaskRequest = {
+  taskId: string;
+  name?: string;
+  newProjectName?: string;
+  idempotencyKey: string;
+};
+
 export function workspaceChatTools(binding: {
   tasks: AgentTaskStore;
   memory?: MemoryStore;
@@ -127,6 +158,7 @@ export function workspaceChatTools(binding: {
   status: () => unknown;
   turnId: string;
   createProject: (request: CreateAgentProjectRequest) => Promise<AgentProject>;
+  repeat: (request: RepeatTaskRequest) => Promise<unknown>;
   cancel: (request: CancelAgentRunRequest) => Promise<AgentRunSnapshot>;
 }): ToolRegistration[] {
   const { tasks, memory } = binding;
@@ -236,6 +268,51 @@ export function workspaceChatTools(binding: {
       executionMode: 'sequential',
       async execute({ offset = 0 }) {
         return toolData(tasks.listChatAttachments(binding.taskId, offset));
+      },
+    }),
+    defineTool({
+      name: 'list_task_attachments',
+      description:
+        'List saved images and file attachments of a coding task from list_tasks. Use the exact attachment IDs and that task ID in create_task to pass selected files to new work.',
+      parameters: obj({
+        taskId: str({ minLength: 36, maxLength: 36 }),
+        offset: opt(int({ minimum: 0 })),
+      }),
+      replay: 'safe',
+      executionMode: 'sequential',
+      async execute({ taskId, offset = 0 }) {
+        return toolData(tasks.listTaskAttachments(taskId, offset));
+      },
+    }),
+    defineTool({
+      name: 'repeat_task',
+      description: [
+        'When the user explicitly asks to rerun or recreate a coding task, use its exact task ID from list_tasks. Queues a fresh task from the original Git revision with the original instructions, reference images and uploaded files.',
+        'Omit newProjectName to reuse the registered project, or set it to create a separate local app project from the same starting revision. The original task and its workspace are untouched. Do not recreate the instructions manually or ask the user to upload stored images again.',
+      ].join(' '),
+      parameters: obj({
+        taskId: str({ minLength: 36, maxLength: 36 }),
+        name: opt(str({ minLength: 1, maxLength: 160 })),
+        newProjectName: opt(str({ minLength: 1, maxLength: 160 })),
+      }),
+      replay: 'safe',
+      executionMode: 'sequential',
+      async execute({ taskId, name, newProjectName }) {
+        const idempotencyKey = toolRequestId([
+          binding.turnId,
+          'repeat',
+          taskId,
+          name?.trim() ?? '',
+          newProjectName?.trim() ?? '',
+        ]);
+        return toolData(
+          await binding.repeat({
+            taskId,
+            ...(name === undefined ? {} : { name: name.trim() }),
+            ...(newProjectName === undefined ? {} : { newProjectName: newProjectName.trim() }),
+            idempotencyKey,
+          })
+        );
       },
     }),
     defineTool({

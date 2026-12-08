@@ -1,14 +1,23 @@
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { QWEN4_XE_SERVE, type AgentRunSnapshot } from '@observatory/contracts';
+import { createWorkspaceSnapshot } from '@observatory/runner';
 import { IsolatedAgentService } from '../../src/runner/service.js';
 import { AgentTaskStore, type AcceptedRun } from '../../src/runner/task-store.js';
 import { loadRunnerConfig } from '../../src/runner/config.js';
-import { taskCreationTools } from '../../src/runner/task-tools.js';
+import { taskCreationTools, workspaceChatTools } from '../../src/runner/task-tools.js';
 
 const roots: string[] = [];
 const services: IsolatedAgentService[] = [];
@@ -388,7 +397,7 @@ describe('task queue service', () => {
     ).toEqual([project.id, second.id].sort());
   });
 
-  it('passes selected chat files and saved images byte for byte while rejecting other tasks’ attachments', async () => {
+  it('passes selected attachments byte for byte and validates their chat or task of origin', async () => {
     const { service, store, project } = fixture();
     const notes = Buffer.from('Keep the moon image as the hero.');
     const parent = await service.start({
@@ -420,11 +429,18 @@ describe('task queue service', () => {
       taskId,
       turnId,
       getAttachment: (id) => store.getChatAttachment(taskId, id),
+      getTaskAttachment: (sourceTaskId, id) => store.getTaskAttachment(sourceTaskId, id),
       create: (request) => service.start(request, taskId, runId),
       taskIdForRun: (id) => store.queuedRun(id)!.accepted.taskId,
     });
     const execute = tool!.execute as (
-      args: { projectId: string; name: string; task: string; attachmentIds: string[] },
+      args: {
+        projectId: string;
+        name: string;
+        task: string;
+        attachmentIds: string[];
+        attachmentTaskId?: string;
+      },
       api: never,
       context: never
     ) => Promise<unknown>;
@@ -448,6 +464,143 @@ describe('task queue service', () => {
       'notes.txt',
       expect.stringMatching(/^chat-image-.*\.png$/),
     ]);
+    const otherTaskId = store.queuedRun(other.runId!)!.accepted.taskId;
+    expect(store.listTaskAttachments(otherTaskId, 0).items).toMatchObject([{ id: otherFile.id }]);
+    const fromTask = {
+      ...delegation,
+      attachmentTaskId: otherTaskId,
+      attachmentIds: [otherFile.id],
+    };
+    await expect(
+      execute({ ...fromTask, attachmentIds: [file.id] }, {} as never, {} as never)
+    ).rejects.toThrow('Attachment not found in this task');
+    await expect(
+      execute({ ...fromTask, attachmentTaskId: taskId }, {} as never, {} as never)
+    ).rejects.toThrow('Coding task not found');
+    await execute(fromTask, {} as never, {} as never);
+    const fromTaskChild = store
+      .chatTranscript(taskId)
+      .createdTasks.find(({ id }) => id !== child.id)!;
+    const copied = store.getTask(fromTaskChild.id).task;
+    expect(store.taskInputFiles(copied.id, copied.latestRun.id)).toEqual([
+      { name: 'other.txt', data: Uint8Array.from(notes) },
+    ]);
+  });
+
+  it('replays the original request and images from the initial revision in a new local project', async () => {
+    const { service, store, project, config } = fixture();
+    const png = readFileSync(
+      new URL('../../../runner/test/fixtures/desktop/blank.png', import.meta.url)
+    );
+    const git = (...args: string[]) =>
+      execFileSync('/usr/bin/git', ['-C', project.repositoryPath, ...args], {
+        encoding: 'utf8',
+      }).trim();
+    const commit = (name: string) => {
+      git('add', '.');
+      git(
+        '-c',
+        'user.name=Fixture',
+        '-c',
+        'user.email=fixture@invalid',
+        '-c',
+        'commit.gpgSign=false',
+        'commit',
+        '-qm',
+        name
+      );
+    };
+    writeFileSync(join(project.repositoryPath, 'reference.png'), png);
+    writeFileSync(join(project.repositoryPath, 'TASK.md'), 'Use the tracked reference image.');
+    commit('Original task inputs');
+    const baseline = git('rev-parse', 'HEAD');
+    const original = await service.start({
+      projectId: project.id,
+      name: 'Photo site',
+      task: 'Build from TASK.md and the supplied design.',
+      durationMinutes: 30,
+      images: [{ mimeType: 'image/png', data: png.toString('base64'), label: 'Original design' }],
+      files: [{ name: 'notes.txt', data: Buffer.from('Original notes').toString('base64') }],
+    });
+    const sourceId = store.queuedRun(original.runId!)!.accepted.taskId;
+    const screenshot = readFileSync(
+      new URL('../../../web/public/workspace/observatory-task.png', import.meta.url)
+    );
+    store.storeImage(original.runId!, {
+      mimeType: 'image/png',
+      data: screenshot,
+      label: 'Tool image',
+    });
+    store.updateRunStatus(original.runId!, 'failed', 'fixture');
+    await service.continueTask({
+      taskId: sourceId,
+      message: 'A later request with different reference metadata',
+      idempotencyKey: randomUUID(),
+      images: [{ mimeType: 'image/png', data: png.toString('base64'), label: 'Later design' }],
+    });
+    writeFileSync(join(project.repositoryPath, 'result.txt'), 'Later work');
+    commit('Later work');
+    const latest = git('rev-parse', 'HEAD');
+    writeFileSync(join(project.repositoryPath, 'local.txt'), 'Local untracked work');
+
+    const chat = await service.start({ purpose: 'chat', task: 'Repeat the photo site' });
+    const { taskId, turnId, runId } = store.queuedRun(chat.runId!)!.accepted;
+    const tool = workspaceChatTools({
+      tasks: store,
+      currentMessage: 'Repeat the photo site',
+      taskId,
+      turnId,
+      runId,
+      vision: true,
+      status: () => ({}),
+      createProject: (request) => service.createProject(request),
+      cancel: (request) => service.cancel(request),
+      repeat: (request) => service.repeatTask(request, taskId, runId),
+    }).find((entry) => entry.name === 'repeat_task')!;
+    const execute = tool.execute as (
+      args: { taskId: string; newProjectName?: string },
+      api: never,
+      context: never
+    ) => Promise<unknown>;
+    const args = { taskId: sourceId, newProjectName: 'Photo site copy' };
+    const result = await execute(args, {} as never, {} as never);
+    expect(await execute(args, {} as never, {} as never)).toEqual(result);
+    const [created] = store.chatTranscript(taskId).createdTasks;
+    const copy = store.getTask(created!.id).task;
+    expect(copy.projectId).not.toBe(project.id);
+    expect(store.getProject(copy.projectId).name).toBe('Photo site copy');
+    expect(store.queuedRun(copy.latestRun.id)).toMatchObject({
+      accepted: { baseRevision: baseline, inputRevision: baseline },
+      input: { task: 'Build from TASK.md and the supplied design.', durationMinutes: 30 },
+    });
+    expect(store.getTaskInputImages(copy.id).map(({ label, data }) => ({ label, data }))).toEqual([
+      { label: 'Original design', data: png },
+    ]);
+    expect(store.taskInputFiles(copy.id, copy.latestRun.id)).toEqual([
+      { name: 'notes.txt', data: Uint8Array.from(Buffer.from('Original notes')) },
+    ]);
+    const checkout = await createWorkspaceSnapshot({
+      repository: store.getProject(copy.projectId).repositoryPath,
+      stateRoot: config.stateRoot,
+      runId: '0123456789abcdef0123456789abcdef',
+      revision: baseline,
+    });
+    expect(readFileSync(join(checkout.path, 'reference.png'))).toEqual(png);
+    expect(readFileSync(join(checkout.path, 'TASK.md'), 'utf8')).toBe(
+      'Use the tracked reference image.'
+    );
+    expect(existsSync(join(checkout.path, 'result.txt'))).toBe(false);
+    expect(existsSync(join(checkout.path, 'local.txt'))).toBe(false);
+    expect(git('rev-parse', 'HEAD')).toBe(latest);
+
+    await execute({ taskId: sourceId }, {} as never, {} as never);
+    const inPlace = store.chatTranscript(taskId).createdTasks.find(({ id }) => id !== copy.id)!;
+    const inPlaceTask = store.getTask(inPlace.id).task;
+    expect(inPlaceTask.projectId).toBe(project.id);
+    expect(store.queuedRun(inPlaceTask.latestRun.id)?.accepted.baseRevision).toBe(baseline);
+    await expect(execute({ taskId }, {} as never, {} as never)).rejects.toThrow(
+      'Original coding task not found'
+    );
   });
 });
 

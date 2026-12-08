@@ -2501,6 +2501,51 @@ export class AgentTaskStore {
     );
   }
 
+  taskReplaySource(taskId: string) {
+    const first = this.database
+      .prepare(
+        `SELECT t.title,t.project_id,t.duration_minutes,t.architecture_target_json,
+                r.id AS run_id,r.base_revision,m.text
+           FROM agent_tasks t JOIN agent_turns a ON a.task_id=t.id AND a.ordinal=1
+           JOIN agent_runs r ON r.turn_id=a.id AND r.run_kind='implementation'
+           JOIN agent_messages m ON m.run_id=r.id AND m.role='user'
+          WHERE t.id=? AND t.purpose='task'`
+      )
+      .get(taskId) as
+      | {
+          title: string;
+          project_id: string;
+          duration_minutes: AgentRunDurationMinutes;
+          architecture_target_json: string | null;
+          run_id: string;
+          base_revision: string;
+          text: string;
+        }
+      | undefined;
+    if (!first) throw new TaskStoreError('not_found', 'Original coding task not found.');
+
+    const images = this.taskInputImageMetadata(taskId, first.run_id).map(({ runId, id }) => {
+      const { mimeType, label, data } = this.getRunImage(runId, id);
+      return { mimeType, label: label ?? 'Reference', data: data.toString('base64') };
+    });
+    const files = this.taskInputFiles(taskId, first.run_id).map(({ name, data }) => ({
+      name,
+      data: Buffer.from(data).toString('base64'),
+    }));
+    return {
+      title: first.title,
+      projectId: first.project_id,
+      baseRevision: first.base_revision,
+      task: first.text,
+      durationMinutes: first.duration_minutes,
+      architectureTarget: first.architecture_target_json
+        ? ArchitectureTargetSchema.parse(JSON.parse(first.architecture_target_json))
+        : undefined,
+      images,
+      files,
+    };
+  }
+
   inputFileReferences(runId: string): InputFileReference[] {
     return this.database
       .prepare(
@@ -2526,6 +2571,15 @@ export class AgentTaskStore {
   }
 
   listChatAttachments(taskId: string, offset: number) {
+    return this.listAttachments(taskId, offset);
+  }
+
+  listTaskAttachments(taskId: string, offset: number) {
+    this.requireCodingTask(taskId);
+    return this.listAttachments(taskId, offset);
+  }
+
+  private listAttachments(taskId: string, offset: number) {
     const rows = this.database
       .prepare(
         `
@@ -2555,6 +2609,15 @@ export class AgentTaskStore {
   }
 
   getChatAttachment(taskId: string, attachmentId: string) {
+    return this.getAttachment(taskId, attachmentId, 'chat');
+  }
+
+  getTaskAttachment(taskId: string, attachmentId: string) {
+    this.requireCodingTask(taskId);
+    return this.getAttachment(taskId, attachmentId, 'task');
+  }
+
+  private getAttachment(taskId: string, attachmentId: string, scope: 'chat' | 'task') {
     const row = this.database
       .prepare(
         `
@@ -2565,7 +2628,7 @@ export class AgentTaskStore {
       )
       .get(taskId, attachmentId, taskId, attachmentId) as
       { name: string | null; data: Uint8Array; mime_type: string | null } | undefined;
-    if (!row) throw new TaskStoreError('not_found', 'Attachment not found in this chat.');
+    if (!row) throw new TaskStoreError('not_found', `Attachment not found in this ${scope}.`);
     return {
       id: attachmentId,
       name: row.name ?? chatImageFileName(attachmentId, row.mime_type!),
@@ -3091,6 +3154,13 @@ export class AgentTaskStore {
         .prepare("SELECT 1 FROM agent_tasks WHERE id=? AND purpose='chat'")
         .get(taskId) !== undefined
     );
+  }
+
+  private requireCodingTask(taskId: string) {
+    if (
+      !this.database.prepare("SELECT 1 FROM agent_tasks WHERE id=? AND purpose='task'").get(taskId)
+    )
+      throw new TaskStoreError('not_found', 'Coding task not found.');
   }
 
   cancelledChatMessages(taskId: string, beforeTurnId: string) {
