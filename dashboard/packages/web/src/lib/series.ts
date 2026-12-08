@@ -12,6 +12,23 @@ import type { TranslationKey } from './translations.js';
 export type TimePoint = [number, number | null];
 export const SERIES = [
   {
+    key: 'vllm.requests-running',
+    label: 'Running',
+    labelKey: 'series.requestsRunning' satisfies TranslationKey,
+    unit: 'count',
+    color: '#14b8a6',
+    group: 'requests',
+  },
+  {
+    key: 'vllm.requests-waiting',
+    label: 'Queued',
+    labelKey: 'series.requestsWaiting' satisfies TranslationKey,
+    unit: 'count',
+    color: '#f59e0b',
+    group: 'requests',
+    dashed: true,
+  },
+  {
     key: 'vllm.generation-tokens-per-second',
     label: 'Decode',
     unit: 'tokens_per_second',
@@ -78,15 +95,17 @@ export const SERIES = [
 export type SeriesKey = (typeof SERIES)[number]['key'];
 /** Time range presets; labels are translation keys resolved via `t()`. */
 export const RANGES = [
-  { label: 'range.15m' satisfies TranslationKey, minutes: 15, bucket: 60 },
-  { label: 'range.1h' satisfies TranslationKey, minutes: 60, bucket: 60 },
-  { label: 'range.24h' satisfies TranslationKey, minutes: 1440, bucket: 300 },
+  { label: 'range.15m' satisfies TranslationKey, minutes: 15, bucket: 5 },
+  { label: 'range.1h' satisfies TranslationKey, minutes: 60, bucket: 15 },
+  { label: 'range.24h' satisfies TranslationKey, minutes: 1440, bucket: 120 },
 ] as const;
 
 export function vllmValues(
   payload: VllmTelemetryPayload
 ): Partial<Record<SeriesKey, number | undefined>> {
   return {
+    'vllm.requests-running': payload.requests?.running,
+    'vllm.requests-waiting': payload.requests?.waiting,
     'vllm.generation-tokens-per-second': payload.tokens?.generationTokensPerSecond,
     'vllm.generation-tokens-per-second-per-request':
       payload.tokens?.generationTokensPerSecondPerRequest,
@@ -121,10 +140,11 @@ export function mergePoints(
   live: TimePoint[],
   from: number,
   to: number,
-  bucketSeconds: number
+  bucketSeconds: number,
+  aggregate: 'avg' | 'max' = 'avg'
 ): TimePoint[] {
   const width = bucketSeconds * 1000;
-  const buckets = new Map(history?.buckets.map((b) => [Date.parse(b.atUtc), b.avg]) ?? []);
+  const buckets = new Map(history?.buckets.map((b) => [Date.parse(b.atUtc), b[aggregate]]) ?? []);
   const liveBuckets = new Map<number, TimePoint[]>();
   for (const point of live) {
     if (point[0] < from || point[0] > to) continue;

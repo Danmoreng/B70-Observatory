@@ -26,12 +26,12 @@ const DEFAULTS = {
   webRoot: 'packages/web/dist',
   sessionDays: 30,
   cookieSecure: false,
-  metricsIntervalMs: 5_000,
+  metricsIntervalMs: 2_000,
   metricsTimeoutMs: 3_000,
-  telemetryPersistMinIntervalMs: 60_000,
+  telemetryPersistMinIntervalMs: 1_000,
   systemIntervalMs: 5_000,
   systemTimeoutMs: 2_000,
-  systemPersistMinIntervalMs: 60_000,
+  systemPersistMinIntervalMs: 2_500,
   eventBufferSize: 512,
   diskPath: '/',
   gpuHelperSocket: '/run/local-ai-b70-observatory/gpu.sock',
@@ -223,8 +223,7 @@ export const ServerConfigSchema = z
     metricsTimeoutMs: z.coerce.number().int().min(500).max(300_000),
     /**
      * Minimum distance between two persisted telemetry sample batches (ms).
-     * Bounded-growth rule: only semantically changed snapshots are
-     * persisted, and at most one batch per this interval (M4A).
+     * Fresh snapshots, including idle samples, are persisted at most once per interval.
      */
     telemetryPersistMinIntervalMs: z.coerce.number().int().min(1000).max(86_400_000),
     /**

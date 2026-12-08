@@ -17,6 +17,8 @@ import {
   type TimePoint,
 } from '../lib/series.js';
 
+const HISTORY_REFRESH_MS = 30_000;
+
 export function useMetricHistory(options: {
   enabled: Ref<boolean>;
   historyGroup?: Ref<(typeof SERIES)[number]['group'] | undefined>;
@@ -35,6 +37,8 @@ export function useMetricHistory(options: {
   const errors = ref<Partial<Record<SeriesKey, string>>>({});
   const loading = ref(false);
   let controller: AbortController | undefined;
+  let historyTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastHistoryRefresh = -Infinity;
   let epoch = 0;
   let disposed = false;
   let queued = false;
@@ -45,6 +49,9 @@ export function useMetricHistory(options: {
       queued = true;
       return;
     }
+    clearTimeout(historyTimer);
+    historyTimer = undefined;
+    lastHistoryRefresh = Date.now();
     const token = ++epoch;
     controller = new AbortController();
     const signal = controller.signal;
@@ -83,6 +90,9 @@ export function useMetricHistory(options: {
   function cancel(): void {
     epoch++;
     controller?.abort();
+    clearTimeout(historyTimer);
+    historyTimer = undefined;
+    lastHistoryRefresh = -Infinity;
     queued = false;
     loading.value = false;
   }
@@ -121,7 +131,15 @@ export function useMetricHistory(options: {
     void refresh();
   });
   watch(options.revision, () => {
-    void refresh();
+    if (!options.enabled.value || historyTimer !== undefined) return;
+    const wait = HISTORY_REFRESH_MS - (Date.now() - lastHistoryRefresh);
+    if (wait <= 0) void refresh();
+    else {
+      historyTimer = setTimeout(() => {
+        historyTimer = undefined;
+        void refresh();
+      }, wait);
+    }
   });
   watch(
     [options.enabled, () => options.historyGroup?.value],
@@ -151,7 +169,8 @@ export function useMetricHistory(options: {
         live.value[s.key] ?? [],
         from.value,
         end.value,
-        range.value.bucket
+        range.value.bucket,
+        s.group === 'requests' || s.group === 'tokens' ? 'max' : 'avg'
       ).map(([time, value]): TimePoint => [
         time,
         value === null ? null : s.unit === 'ratio' ? value * 100 : value,

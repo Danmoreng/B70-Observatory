@@ -8,10 +8,11 @@ import {
   TooltipComponent,
   LegendComponent,
   DataZoomComponent,
+  MarkAreaComponent,
 } from 'echarts/components';
 import VChart from 'vue-echarts';
 import 'vue-echarts/style.css';
-import { chartOption, seriesUnit, type ChartSeries } from '../lib/chart.js';
+import { chartOption, seriesUnit, type ChartSeries, type RequestWindow } from '../lib/chart.js';
 import { t } from '../lib/i18n.js';
 import { formatNumber } from '../lib/format.js';
 use([
@@ -21,6 +22,7 @@ use([
   TooltipComponent,
   LegendComponent,
   DataZoomComponent,
+  MarkAreaComponent,
 ]);
 const props = defineProps<{
   title: string;
@@ -32,14 +34,23 @@ const props = defineProps<{
   loading?: boolean;
   error?: string;
   group?: string;
+  requestWindow?: RequestWindow;
 }>();
 defineEmits<{ retry: [] }>();
 const ready = ref(false);
+const hover = { inside: false };
 const units = computed(() =>
   [...new Set(props.series.map((item) => seriesUnit(item, props.percent ?? false)))].join(' / ')
 );
 const option = computed(() =>
-  chartOption(props.series, props.from, props.to, props.percent ?? false)
+  chartOption(
+    props.series,
+    props.from,
+    props.to,
+    props.percent ?? false,
+    props.requestWindow,
+    () => !props.group || hover.inside
+  )
 );
 const hasData = computed(() =>
   props.series.some((series) => series.points.some((point) => point[1] !== null))
@@ -89,7 +100,11 @@ onUnmounted(() => {
         ><span class="chart-unit">{{ units }}</span></slot
       >
     </div>
-    <div class="chart-canvas">
+    <div
+      class="chart-canvas"
+      @pointerenter="hover.inside = true"
+      @pointerleave="hover.inside = false"
+    >
       <VChart
         v-if="ready"
         :option="option"

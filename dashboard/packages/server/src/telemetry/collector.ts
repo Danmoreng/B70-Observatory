@@ -47,7 +47,7 @@ export interface VllmCollectorOptions {
   fetchImpl?: typeof fetch;
   /** Injectable clock (tests). Defaults to the system clock. */
   now?: () => Date;
-  /** Scrape interval in ms. Default 5000. */
+  /** Scrape interval in ms. Default 2000. */
   intervalMs?: number;
   /** Per-request budget (connect + full body) in ms. Default 3000. */
   timeoutMs?: number;
@@ -68,7 +68,7 @@ export interface VllmCollectorOptions {
   log?: (level: 'info' | 'warn' | 'error', message: string, meta?: Record<string, unknown>) => void;
 }
 
-const DEFAULT_INTERVAL_MS = 5_000;
+const DEFAULT_INTERVAL_MS = 2_000;
 const DEFAULT_TIMEOUT_MS = 3_000;
 
 /**
@@ -189,7 +189,7 @@ export class VllmCollector {
     this.intervalMs = options.intervalMs ?? DEFAULT_INTERVAL_MS;
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.staleAfterMs = options.staleAfterMs ?? this.intervalMs * 3;
-    this.persistMinIntervalMs = options.persistMinIntervalMs ?? 60_000;
+    this.persistMinIntervalMs = options.persistMinIntervalMs ?? 1_000;
   }
 
   /** The GPU probe result this collector serves to every snapshot. */

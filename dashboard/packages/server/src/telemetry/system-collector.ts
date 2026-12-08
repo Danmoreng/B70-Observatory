@@ -261,7 +261,7 @@ export class SystemCollector {
     this.intervalMs = options.intervalMs ?? DEFAULT_INTERVAL_MS;
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.staleAfterMs = options.staleAfterMs ?? this.intervalMs * 3;
-    this.persistMinIntervalMs = options.persistMinIntervalMs ?? 60_000;
+    this.persistMinIntervalMs = options.persistMinIntervalMs ?? 2_500;
     this.state = {};
   }
 

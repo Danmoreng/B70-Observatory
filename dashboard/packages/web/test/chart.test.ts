@@ -8,10 +8,19 @@ import {
   TooltipComponent,
   LegendComponent,
   DataZoomComponent,
+  MarkAreaComponent,
 } from 'echarts/components';
 import { chartOption, seriesUnit, type ChartSeries } from '../src/lib/chart.js';
 import { appendPoint, mergePoints, SERIES, type TimePoint } from '../src/lib/series.js';
-use([SVGRenderer, LineChart, GridComponent, TooltipComponent, LegendComponent, DataZoomComponent]);
+use([
+  SVGRenderer,
+  LineChart,
+  GridComponent,
+  TooltipComponent,
+  LegendComponent,
+  DataZoomComponent,
+  MarkAreaComponent,
+]);
 
 describe('ECharts time series', () => {
   it('assigns the production token series to their dedicated axes', () => {
@@ -248,8 +257,46 @@ describe('ECharts time series', () => {
       true
     );
     expect(option.series).toEqual([
-      expect.objectContaining({ connectNulls: false, smooth: 0.25, showSymbol: false }),
+      expect.objectContaining({ connectNulls: false, smooth: 0.25, showSymbol: true }),
     ]);
+    const line = (option.series as import('echarts').LineSeriesOption[])[0]!;
+    const symbol = line.symbol as (_value: unknown, params: { dataIndex: number }) => string;
+    expect(symbol([0, 20], { dataIndex: 0 })).toBe('circle');
+  });
+
+  it('keeps sampled bursts visible through aggregation and separates request counts from rates', () => {
+    const history = {
+      series: 'vllm.requests-running',
+      unit: 'count',
+      bucketSeconds: 5,
+      buckets: [{ atUtc: new Date(5000).toISOString(), min: 0, max: 2, avg: 0.4, count: 5 }],
+    };
+    expect(mergePoints(history, [], 0, 10_000, 5, 'max')).toEqual([
+      [0, null],
+      [5000, 2],
+      [10_000, null],
+    ]);
+    const option = chartOption(
+      [{ key: 'requests', label: 'Running', unit: 'count', color: '#14b8a6', points: [[5000, 2]] }],
+      1000,
+      10_000,
+      false,
+      {
+        start: 0,
+        firstToken: 3000,
+        end: 8000,
+      }
+    );
+    const [running, selection] = option.series as import('echarts').LineSeriesOption[];
+    expect(running).toMatchObject({ step: 'end' });
+    expect(selection?.markArea?.data).toMatchObject([
+      [{ xAxis: 1000 }, { xAxis: 3000 }],
+      [{ xAxis: 3000 }, { xAxis: 8000 }],
+    ]);
+    const tooltip = option.tooltip as { formatter: (params: unknown) => string };
+    const html = tooltip.formatter([{ seriesId: 'requests', value: [5000, 2] }]);
+    expect(html).toContain('Running</span><strong>2</strong>');
+    expect(html).not.toContain('tok/s');
   });
 
   it('bounds buffers, deduplicates timestamps and preserves a real zero', () => {

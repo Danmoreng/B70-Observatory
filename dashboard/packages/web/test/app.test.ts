@@ -388,6 +388,7 @@ describe('M5B dashboard and review regressions', () => {
   });
 
   it('keeps the overview free of repeated timestamps and chart explanations', async () => {
+    appRoute.page = 'overview';
     const wrapper = await mountSignedIn();
     latestSource().emitHealth(VALID_PAYLOAD);
     latestSource().emitTelemetry(TELEMETRY_OK);
@@ -451,13 +452,23 @@ describe('M5B dashboard and review regressions', () => {
 
   it('uses the selected time range for historical charts and request list', async () => {
     const wrapper = await mountSignedIn();
+    expect(wrapper.find('.request-history-panel').exists()).toBe(true);
+    expect(
+      wrapper
+        .findAllComponents(TimeChart)
+        .map((chart) => chart.props('subtitle'))
+        .filter(Boolean)
+    ).toEqual([
+      'History: peak per 5 s · live: measured samples',
+      'History: peak per 5 s · live: measured samples',
+    ]);
     await wrapper.findAll('.range-picker button')[2]?.trigger('click');
     await settle();
     const calls = vi
       .mocked(globalThis.fetch)
       .mock.calls.map((call) => new URL(String(call[0]), 'http://localhost'));
     const history = calls.filter((url) => url.pathname === '/api/metrics/history').at(-1);
-    expect(history?.searchParams.get('bucketSeconds')).toBe('300');
+    expect(history?.searchParams.get('bucketSeconds')).toBe('120');
     expect(
       Date.parse(history?.searchParams.get('to') ?? '') -
         Date.parse(history?.searchParams.get('from') ?? '')

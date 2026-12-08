@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import './composables/useAppearance.js';
 import { defineAsyncComponent } from 'vue';
+import type { RequestSummary } from '@observatory/contracts';
+import type { RequestWindow } from './lib/chart.js';
 const ComfyDesk = defineAsyncComponent(() => import('./studio/ComfyDesk.vue'));
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useObservatory } from './composables/useObservatory.js';
@@ -74,6 +76,25 @@ const metrics = useMetricHistory({
 });
 const { rangeIndex, range, from, end, charts, loading } = metrics;
 const minutes = computed(() => range.value.minutes);
+const historyHeading = ref<HTMLElement>();
+const focusedRequest = ref<RequestSummary | null>(null);
+const requestWindow = computed<RequestWindow | undefined>(() => {
+  const request = focusedRequest.value;
+  if (!request) return undefined;
+  const start = Date.parse(request.startedAtUtc);
+  const finish = request.completedAtUtc
+    ? Date.parse(request.completedAtUtc)
+    : request.status === 'in_progress'
+      ? end.value
+      : start + (request.durationMs ?? 0);
+  if (finish <= from.value || start >= end.value || finish <= start) return undefined;
+  const firstToken = request.ttftMs === undefined ? undefined : start + request.ttftMs;
+  return {
+    start,
+    end: finish,
+    ...(firstToken !== undefined && firstToken <= finish ? { firstToken } : {}),
+  };
+});
 const engineOpen = ref(false);
 const cacheOpen = ref(false);
 const systemOpen = ref(false);
@@ -122,6 +143,7 @@ async function submitSignOut(): Promise<void> {
 }
 const chartGroups = computed(() => {
   return [
+    { key: 'requests', title: t('chart.requests'), percent: false },
     { key: 'tokens', title: t('chart.tokens'), percent: false },
     { key: 'gpu', title: t('chart.gpu'), percent: true },
     { key: 'host', title: t('chart.host'), percent: true },
@@ -133,6 +155,7 @@ const chartGroups = computed(() => {
   }));
 });
 const gpuChart = computed(() => chartGroups.value.find((chart) => chart.key === 'gpu'));
+const cacheChart = computed(() => chartGroups.value.find((chart) => chart.key === 'cache'));
 const prefixHint = computed(() => {
   const prefix = telemetry.value?.prefixCache;
   return !prefix
@@ -271,23 +294,55 @@ const mtpHint = computed(() => {
             </button>
           </section>
 
-          <div class="overview-heading computer-history-range">
+          <div ref="historyHeading" class="overview-heading computer-history-range">
             <RangePicker v-model="rangeIndex" />
+            <div
+              v-if="requestWindow && focusedRequest"
+              class="request-chart-selection"
+              role="status"
+            >
+              <b>{{ t('requests.selectedChart', { id: focusedRequest.id.slice(0, 8) }) }}</b>
+              <template v-if="requestWindow.firstToken !== undefined">
+                <span class="first-token-phase">{{ t('requests.beforeFirstToken') }}</span>
+                <span class="response-phase">{{ t('requests.responsePhase') }}</span>
+              </template>
+              <span v-else>{{ t('requests.duration') }}</span>
+            </div>
           </div>
           <div class="chart-grid computer-charts">
-            <TimeChart
-              v-for="chart in chartGroups.slice(0, 3)"
+            <template
+              v-for="chart in chartGroups.filter((group) => group.key !== 'cache')"
               :key="chart.key"
-              :title="chart.title"
-              :series="chart.series"
-              :from="from"
-              :to="end"
-              :percent="chart.percent"
-              :loading="loading"
-              :error="chart.error"
-              group="observatory-overview"
-              @retry="metrics.refresh"
-            />
+            >
+              <RequestList
+                v-if="chart.key === 'host'"
+                class="request-history-panel"
+                :enabled="enabled"
+                :minutes="minutes"
+                :revision="requestRevision"
+                @error="obs.handleDataError"
+                @selection="focusedRequest = $event"
+                @show-charts="historyHeading?.scrollIntoView({ block: 'start' })"
+              />
+              <TimeChart
+                :class="{ 'request-load-chart': chart.key === 'requests' }"
+                :title="chart.title"
+                :subtitle="
+                  chart.key === 'requests' || chart.key === 'tokens'
+                    ? t('chart.peakHistory', { seconds: range.bucket })
+                    : undefined
+                "
+                :series="chart.series"
+                :from="from"
+                :to="end"
+                :percent="chart.percent"
+                :loading="loading"
+                :error="chart.error"
+                :request-window="requestWindow"
+                group="observatory-overview"
+                @retry="metrics.refresh"
+              />
+            </template>
           </div>
           <CollapsibleSection v-model:open="engineOpen" :title="t('workbench.engine')">
             <section class="kpi-grid secondary-kpis">
@@ -312,12 +367,6 @@ const mtpHint = computed(() => {
                 :stale="!telemetryCurrent"
               />
             </section>
-            <RequestList
-              :enabled="enabled"
-              :minutes="minutes"
-              :revision="requestRevision"
-              @error="obs.handleDataError"
-            />
           </CollapsibleSection>
           <CollapsibleSection
             v-model:open="cacheOpen"
@@ -351,14 +400,14 @@ const mtpHint = computed(() => {
                 />
               </div>
               <TimeChart
-                v-if="cacheOpen && chartGroups[3]"
-                :title="chartGroups[3].title"
-                :series="chartGroups[3].series"
+                v-if="cacheOpen && cacheChart"
+                :title="cacheChart.title"
+                :series="cacheChart.series"
                 :from="from"
                 :to="end"
                 percent
                 :loading="loading"
-                :error="chartGroups[3].error"
+                :error="cacheChart.error"
                 @retry="metrics.refresh"
               />
             </template>
