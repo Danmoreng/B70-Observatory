@@ -1,7 +1,14 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
-import { ChatImageProgressSchema, IMAGE_PROGRESS_PREFIX } from '@observatory/contracts';
+import {
+  AgentInputFilesSchema,
+  ChatImageProgressSchema,
+  IMAGE_PROGRESS_PREFIX,
+  MAX_AGENT_FILES,
+  MAX_AGENT_FILE_BYTES,
+} from '@observatory/contracts';
 import type {
+  AgentInputFile,
   AgentInputImage,
   AgentRunSnapshot,
   ChatTranscriptPage,
@@ -23,9 +30,9 @@ import { reduceAgentSnapshot } from '../composables/useAgentCockpit.js';
 import { t } from '../lib/i18n.js';
 import { runStatusLabel } from '../lib/labels.js';
 import { createUuid } from '../lib/uuid.js';
+import { prepareInputImage, readDataUrl } from '../lib/input-images.js';
 import AgentDictation from './agent/AgentDictation.vue';
 import AgentImageAttachments from './agent/AgentImageAttachments.vue';
-import AgentImagePicker from './agent/AgentImagePicker.vue';
 import AppIcon from './AppIcon.vue';
 import ChatImageProgress from './ChatImageProgress.vue';
 import MarkdownText from './MarkdownText.vue';
@@ -42,13 +49,14 @@ const loading = ref(true);
 const sending = ref(false);
 const stopping = ref(false);
 const dictating = ref(false);
-const choosingImages = ref(false);
+const choosingAttachments = ref(false);
 const error = ref('');
 const transcriptElement = ref<HTMLElement>();
 const composerElement = ref<HTMLElement>();
 const composerHeight = ref(0);
 const draft = ref('');
 const inputImages = shallowRef<AgentInputImage[]>([]);
+const inputFiles = shallowRef<AgentInputFile[]>([]);
 const workspace = computed(() => sessions.value.find((item) => item.chatScope === 'workspace'));
 const archives = computed(() => sessions.value.filter((item) => item.chatScope !== 'workspace'));
 const chatId = computed(() =>
@@ -90,12 +98,12 @@ const imageProgress = computed(() => {
 });
 const canSend = computed(
   () =>
-    (!!draft.value.trim() || inputImages.value.length > 0) &&
+    (!!draft.value.trim() || inputImages.value.length > 0 || inputFiles.value.length > 0) &&
     engineMode.value.agentsAllowed &&
     !loading.value &&
     !sending.value &&
     !dictating.value &&
-    !choosingImages.value &&
+    !choosingAttachments.value &&
     !active.value &&
     !archived.value &&
     (chatId.value === undefined || !!detail.value)
@@ -127,7 +135,8 @@ let olderLoaded = false;
 let followingLatest = true;
 let refreshing: Promise<void> | undefined;
 let refreshAgain = false;
-let retry: { content: string; images: AgentInputImage[]; id: string } | undefined;
+let retry:
+  { content: string; images: AgentInputImage[]; files: AgentInputFile[]; id: string } | undefined;
 
 function showError(cause: unknown) {
   error.value = cause instanceof Error ? cause.message : t('chat.unavailable');
@@ -277,8 +286,9 @@ async function submit() {
   const typed = draft.value.trim();
   const content = typed || t('chat.seeAttachments');
   const images = inputImages.value;
-  if (retry?.content !== content || retry.images !== images)
-    retry = { content, images, id: createUuid() };
+  const files = inputFiles.value;
+  if (retry?.content !== content || retry.images !== images || retry.files !== files)
+    retry = { content, images, files, id: createUuid() };
   sending.value = true;
   error.value = '';
   try {
@@ -287,9 +297,11 @@ async function submit() {
       task: content,
       idempotencyKey: retry.id,
       ...(images.length ? { images } : {}),
+      ...(files.length ? { files } : {}),
     });
     if (draft.value.trim() === typed) draft.value = '';
     if (inputImages.value === images) inputImages.value = [];
+    if (inputFiles.value === files) inputFiles.value = [];
     retry = undefined;
     await refreshSessions();
     await refreshConversation();
@@ -302,6 +314,52 @@ async function submit() {
 
 function removeImage(index: number) {
   inputImages.value = inputImages.value.filter((_, position) => position !== index);
+}
+
+async function selectAttachments(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const selected = Array.from(input.files ?? []);
+  input.value = '';
+  if (selected.length === 0 || choosingAttachments.value) return;
+  const pictureTypes = ['image/png', 'image/jpeg', 'image/webp'];
+  const pictures = selected.filter((file) => pictureTypes.includes(file.type));
+  const files = selected.filter((file) => !pictureTypes.includes(file.type));
+  if (pictures.length + inputImages.value.length > 4) {
+    error.value = t('agent.images.limit');
+    return;
+  }
+  if (
+    files.length + inputFiles.value.length > MAX_AGENT_FILES ||
+    files.reduce((total, file) => total + file.size, 0) > MAX_AGENT_FILE_BYTES
+  ) {
+    error.value = t('chat.fileLimit');
+    return;
+  }
+  error.value = '';
+  choosingAttachments.value = true;
+  try {
+    const newFiles = [...inputFiles.value];
+    for (const file of files) {
+      const url = await readDataUrl(file);
+      newFiles.push({ name: file.name, data: url.slice(url.indexOf(',') + 1) });
+    }
+    if (files.length && !AgentInputFilesSchema.safeParse(newFiles).success) {
+      error.value = t('chat.fileInvalid');
+      return;
+    }
+    const newImages = [...inputImages.value];
+    for (const file of pictures) newImages.push(await prepareInputImage(file));
+    inputFiles.value = newFiles;
+    inputImages.value = newImages;
+  } catch (cause) {
+    showError(cause);
+  } finally {
+    choosingAttachments.value = false;
+  }
+}
+
+function removeFile(index: number) {
+  inputFiles.value = inputFiles.value.filter((_, position) => position !== index);
 }
 
 async function stop() {
@@ -443,6 +501,11 @@ onUnmounted(() => {
                 />
               </a>
             </div>
+            <ul v-if="message.files?.length" class="chat-files">
+              <li v-for="file in message.files" :key="file.id">
+                <AppIcon name="paperclip" />{{ file.name }}
+              </li>
+            </ul>
           </div>
           <div v-if="message.images?.length" class="chat-images">
             <a
@@ -500,9 +563,22 @@ onUnmounted(() => {
         v-if="inputImages.length"
         :images="inputImages"
         compact
-        :disabled="sending || choosingImages"
+        :disabled="sending || choosingAttachments"
         @remove="removeImage"
       />
+      <ul v-if="inputFiles.length" class="chat-files chat-draft-files">
+        <li v-for="(file, index) in inputFiles" :key="index">
+          <AppIcon name="paperclip" />{{ file.name }}
+          <button
+            type="button"
+            class="quiet-button"
+            :disabled="sending || choosingAttachments"
+            @click="removeFile(index)"
+          >
+            {{ t('chat.removeFile') }}
+          </button>
+        </li>
+      </ul>
       <label class="sr-only" for="chat-message">{{ t('chat.message') }}</label>
       <textarea
         id="chat-message"
@@ -514,13 +590,17 @@ onUnmounted(() => {
         @keydown.meta.enter.prevent="submit"
       ></textarea>
       <div class="chat-actions">
-        <AgentImagePicker
-          v-model="inputImages"
-          compact
-          :show-previews="false"
-          :disabled="sending || !engineMode.agentsAllowed"
-          @busy="choosingImages = $event"
-        />
+        <label class="chat-attachment-picker quiet-button" :title="t('chat.addAttachments')">
+          <AppIcon name="paperclip" />
+          <input
+            type="file"
+            class="sr-only"
+            :aria-label="t('chat.addAttachments')"
+            multiple
+            :disabled="sending || choosingAttachments || !engineMode.agentsAllowed"
+            @change="selectAttachments"
+          />
+        </label>
         <AgentDictation
           compact
           :disabled="sending"
@@ -739,6 +819,30 @@ onUnmounted(() => {
 .chat-actions .app-icon {
   width: 15px;
   height: 15px;
+}
+.chat-attachment-picker {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.chat-attachment-picker:focus-within {
+  outline: 2px solid var(--ok);
+}
+.chat-files {
+  list-style: none;
+  padding: 0;
+  margin: 0.3rem 0;
+}
+.chat-draft-files {
+  grid-column: 1 / -1;
+}
+.chat-files li {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  overflow-wrap: anywhere;
 }
 @media (max-width: 440px) {
   .chat-composer {

@@ -86,6 +86,8 @@ export interface WorkspaceUtilityOptions {
   readOnly?: boolean;
   /** Optional immutable second repository, exposed as /result. */
   sourcePath?: string;
+  /** Runner-controlled files selected for this task, exposed read-only at /task-inputs. */
+  inputFilesPath?: string;
   /** Fixed app runtime: read-only source, private socket and persistent data directories. */
   application?: { socketRoot: string; dataRoot: string };
   /** Fixed Durable environment worker can use the already approved browser runtime. */
@@ -498,6 +500,10 @@ export function buildWorkspaceUtilityArguments(options: WorkspaceUtilityOptions)
     options.sourcePath === undefined
       ? undefined
       : existingDirectory(options.sourcePath, 'sourcePath');
+  const inputFilesPath =
+    options.inputFilesPath === undefined
+      ? undefined
+      : existingDirectory(options.inputFilesPath, 'inputFilesPath');
   const dependencyRoot =
     options.dependencyRoot === undefined
       ? undefined
@@ -513,6 +519,15 @@ export function buildWorkspaceUtilityArguments(options: WorkspaceUtilityOptions)
     throw new SandboxConfigurationError('dependencyTarget must be a safe relative path');
   }
   if (isWithin(workspace, runtimeRoot) || isWithin(runtimeRoot, workspace)) {
+    throw new SandboxConfigurationError('utility mount roots must be disjoint');
+  }
+  if (
+    inputFilesPath !== undefined &&
+    [workspace, runtimeRoot, sourcePath, dependencyRoot].some(
+      (root) =>
+        root !== undefined && (isWithin(root, inputFilesPath) || isWithin(inputFilesPath, root))
+    )
+  ) {
     throw new SandboxConfigurationError('utility mount roots must be disjoint');
   }
   if (
@@ -688,6 +703,7 @@ export function buildWorkspaceUtilityArguments(options: WorkspaceUtilityOptions)
     ...npmMounts,
     ...browserMounts,
     ...(sourcePath === undefined ? [] : ['--ro-bind', sourcePath, '/result']),
+    ...(inputFilesPath === undefined ? [] : ['--ro-bind', inputFilesPath, '/task-inputs']),
     ...(dependencyRoot === undefined
       ? []
       : ['--ro-bind', dependencyRoot, `/workspace/${options.dependencyTarget!}`]),

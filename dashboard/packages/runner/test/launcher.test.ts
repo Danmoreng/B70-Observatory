@@ -94,6 +94,24 @@ describe('sandbox profile', () => {
     expect(readonly).toContain('--unshare-all');
     expect(readonly).not.toContain('--share-net');
   });
+  it('exposes only the selected task inputs directory on a separate read-only mount', () => {
+    const sample = fixture();
+    const inputFilesPath = join(dirname(sample.runtimeRoot), 'inputs');
+    mkdirSync(inputFilesPath);
+    const options = {
+      runId: sample.runId,
+      workspacePath: sample.workspace.path,
+      runtimeRoot: sample.runtimeRoot,
+      runtimeExecutable: sample.runtimeExecutable,
+    };
+    const args = buildWorkspaceUtilityArguments({ ...options, inputFilesPath });
+    const mount = args.indexOf('/task-inputs');
+    expect(args.slice(mount - 2, mount + 1)).toEqual(['--ro-bind', inputFilesPath, '/task-inputs']);
+    expect(buildWorkspaceUtilityArguments(options)).not.toContain('/task-inputs');
+    expect(() =>
+      buildWorkspaceUtilityArguments({ ...options, inputFilesPath: sample.workspace.path })
+    ).toThrow(/disjoint/);
+  });
   it('budgets browser and agent threads while bounding inherited test/build pools', () => {
     const options = fixture();
     const browserRuntimeRoot = join(dirname(options.runtimeRoot), 'browser');

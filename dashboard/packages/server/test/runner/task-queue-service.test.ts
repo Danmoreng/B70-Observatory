@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -386,6 +386,68 @@ describe('task queue service', () => {
         .items.map((item) => item.projectId)
         .sort()
     ).toEqual([project.id, second.id].sort());
+  });
+
+  it('passes selected chat files and saved images byte for byte while rejecting other tasks’ attachments', async () => {
+    const { service, store, project } = fixture();
+    const notes = Buffer.from('Keep the moon image as the hero.');
+    const parent = await service.start({
+      purpose: 'chat',
+      task: 'Here are the portfolio files',
+      files: [{ name: 'notes.txt', data: notes.toString('base64') }],
+    });
+    const { taskId, turnId, runId } = store.queuedRun(parent.runId!)!.accepted;
+    const generated = readFileSync(
+      new URL('../../../runner/test/fixtures/desktop/blank.png', import.meta.url)
+    );
+    const picture = store.storeImage(runId, {
+      mimeType: 'image/png',
+      data: generated,
+      label: 'Moon',
+    });
+    const file = store.chatTranscript(taskId).items[0]!.files![0]!;
+    expect(store.listChatAttachments(taskId, 0).items.map(({ id }) => id)).toEqual(
+      expect.arrayContaining([picture.id, file.id])
+    );
+
+    const other = await service.start({
+      task: 'Another task',
+      projectId: project.id,
+      files: [{ name: 'other.txt', data: notes.toString('base64') }],
+    });
+    const otherFile = store.inputFileReferences(other.runId!)[0]!;
+    const [tool] = taskCreationTools({
+      taskId,
+      turnId,
+      getAttachment: (id) => store.getChatAttachment(taskId, id),
+      create: (request) => service.start(request, taskId, runId),
+      taskIdForRun: (id) => store.queuedRun(id)!.accepted.taskId,
+    });
+    const execute = tool!.execute as (
+      args: { projectId: string; name: string; task: string; attachmentIds: string[] },
+      api: never,
+      context: never
+    ) => Promise<unknown>;
+    const delegation = {
+      projectId: project.id,
+      name: 'Portfolio',
+      task: 'Build the site',
+      attachmentIds: [file.id, picture.id],
+    };
+    await expect(
+      execute({ ...delegation, attachmentIds: [otherFile.id] }, {} as never, {} as never)
+    ).rejects.toThrow('Attachment not found in this chat');
+    const result = await execute(delegation, {} as never, {} as never);
+    expect(await execute(delegation, {} as never, {} as never)).toEqual(result);
+    const links = store.chatTranscript(taskId).createdTasks;
+    expect(links).toHaveLength(1);
+    const child = store.getTask(links[0]!.id).task;
+    const references = store.taskInputFiles(child.id, child.latestRun.id);
+    expect(references.map(({ data }) => Buffer.from(data))).toEqual([notes, generated]);
+    expect(references.map(({ name }) => name)).toEqual([
+      'notes.txt',
+      expect.stringMatching(/^chat-image-.*\.png$/),
+    ]);
   });
 });
 

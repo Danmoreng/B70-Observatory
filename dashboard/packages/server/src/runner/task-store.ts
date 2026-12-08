@@ -99,6 +99,16 @@ interface ImageRow {
   data: Buffer | Uint8Array;
 }
 
+interface InputFileReference {
+  id: string;
+  name: string;
+  byteLength: number;
+}
+
+function chatImageFileName(id: string, mimeType: string): string {
+  return `chat-image-${id.slice(0, 8)}.${mimeType === 'image/jpeg' ? 'jpg' : mimeType.split('/')[1]}`;
+}
+
 export class TaskStoreError extends Error {
   constructor(
     readonly code:
@@ -352,6 +362,15 @@ CREATE TABLE IF NOT EXISTS agent_queue (
   recent_context TEXT NOT NULL,
   origin_task_id TEXT
 );
+CREATE TABLE IF NOT EXISTS agent_input_files (
+  id TEXT PRIMARY KEY,
+  run_id TEXT NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE,
+  position INTEGER NOT NULL,
+  name TEXT NOT NULL,
+  byte_length INTEGER NOT NULL,
+  data BLOB NOT NULL,
+  UNIQUE(run_id,position)
+);
 CREATE TABLE IF NOT EXISTS agent_steering (
   id TEXT PRIMARY KEY,
   run_id TEXT NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE,
@@ -547,6 +566,7 @@ function digestRequest(input: StartAgentRunRequest): string {
           ? {}
           : { durationMinutes: input.durationMinutes }),
         ...(input.images === undefined ? {} : { images: input.images }),
+        ...(input.files === undefined ? {} : { files: input.files }),
       })
     )
     .digest('hex');
@@ -559,6 +579,7 @@ function digestContinuation(input: ContinueAgentTaskRequest): string {
         taskId: input.taskId,
         message: input.message.trim(),
         ...(input.images === undefined ? {} : { images: input.images }),
+        ...(input.files === undefined ? {} : { files: input.files }),
       })
     )
     .digest('hex');
@@ -1088,6 +1109,7 @@ export class AgentTaskStore {
     originTaskId?: string,
     originRunId?: string
   ): void {
+    const { files, ...queuedInput } = StartAgentRunRequestSchema.parse(input);
     if (originTaskId && this.isAgentCreatedTask(originTaskId))
       throw new TaskStoreError('conflict', 'Agent-created tasks cannot create more tasks.');
     if (originTaskId) {
@@ -1106,7 +1128,7 @@ export class AgentTaskStore {
       .run(
         accepted.runId,
         JSON.stringify(accepted),
-        JSON.stringify(StartAgentRunRequestSchema.parse(input)),
+        JSON.stringify(queuedInput),
         recentContext,
         originTaskId ?? null,
         originRunId ?? null
@@ -1117,6 +1139,13 @@ export class AgentTaskStore {
         data: Buffer.from(image.data, 'base64'),
         label: image.label,
       });
+    }
+    const saveFile = this.database.prepare(
+      'INSERT INTO agent_input_files(id,run_id,position,name,byte_length,data) VALUES(?,?,?,?,?,?)'
+    );
+    for (const [position, file] of (files ?? []).entries()) {
+      const data = Buffer.from(file.data, 'base64');
+      saveFile.run(randomUUID(), accepted.runId, position, file.name, data.length, data);
     }
   }
 
@@ -1438,6 +1467,7 @@ export class AgentTaskStore {
             name: this.getTaskTitle(input.taskId),
             idempotencyKey: input.idempotencyKey,
             ...(input.images === undefined ? {} : { images: input.images }),
+            ...(input.files === undefined ? {} : { files: input.files }),
           },
           options.recentContext ?? ''
         );
@@ -2471,6 +2501,79 @@ export class AgentTaskStore {
     );
   }
 
+  inputFileReferences(runId: string): InputFileReference[] {
+    return this.database
+      .prepare(
+        'SELECT id,name,byte_length AS byteLength FROM agent_input_files WHERE run_id=? ORDER BY position'
+      )
+      .all(runId) as unknown as InputFileReference[];
+  }
+
+  taskInputFiles(taskId: string, runId: string) {
+    const rows = this.database
+      .prepare(
+        `
+      SELECT f.name,f.data FROM agent_input_files f WHERE f.run_id=(
+        SELECT r.id FROM agent_runs r JOIN agent_turns t ON t.id=r.turn_id
+         WHERE r.task_id=? AND r.run_kind='implementation'
+           AND t.ordinal <= (SELECT ordinal FROM agent_turns t JOIN agent_runs r ON r.turn_id=t.id WHERE r.id=?)
+           AND EXISTS(SELECT 1 FROM agent_input_files i WHERE i.run_id=r.id)
+         ORDER BY t.ordinal DESC LIMIT 1
+      ) ORDER BY f.position`
+      )
+      .all(taskId, runId) as unknown as { name: string; data: Uint8Array }[];
+    return rows;
+  }
+
+  listChatAttachments(taskId: string, offset: number) {
+    const rows = this.database
+      .prepare(
+        `
+      SELECT i.id AS id,i.label AS name,i.mime_type AS mimeType,i.byte_length AS byteLength,r.created_at AS createdAt
+        FROM agent_images i JOIN agent_runs r ON r.id=i.run_id WHERE r.task_id=?
+      UNION ALL
+      SELECT f.id,f.name,NULL,f.byte_length,r.created_at
+        FROM agent_input_files f JOIN agent_runs r ON r.id=f.run_id WHERE r.task_id=?
+      ORDER BY createdAt DESC,id LIMIT 21 OFFSET ?`
+      )
+      .all(taskId, taskId, offset) as unknown as (Omit<InputFileReference, 'name'> & {
+      name: string | null;
+      mimeType: string | null;
+      createdAt: string;
+    })[];
+    return {
+      items: rows.slice(0, 20).map((row) =>
+        row.mimeType === null
+          ? row
+          : {
+              ...row,
+              fileName: chatImageFileName(row.id, row.mimeType),
+            }
+      ),
+      ...(rows.length > 20 ? { nextOffset: offset + 20 } : {}),
+    };
+  }
+
+  getChatAttachment(taskId: string, attachmentId: string) {
+    const row = this.database
+      .prepare(
+        `
+      SELECT f.name,f.data,NULL AS mime_type FROM agent_input_files f
+        JOIN agent_runs r ON r.id=f.run_id WHERE r.task_id=? AND f.id=?
+      UNION ALL
+      SELECT NULL,i.data,i.mime_type FROM agent_images i WHERE i.task_id=? AND i.id=?`
+      )
+      .get(taskId, attachmentId, taskId, attachmentId) as
+      { name: string | null; data: Uint8Array; mime_type: string | null } | undefined;
+    if (!row) throw new TaskStoreError('not_found', 'Attachment not found in this chat.');
+    return {
+      id: attachmentId,
+      name: row.name ?? chatImageFileName(attachmentId, row.mime_type!),
+      data: Buffer.from(row.data),
+      mimeType: row.mime_type,
+    };
+  }
+
   private taskInputImageMetadata(taskId: string, runId?: string): AgentTimelineImage[] {
     const rows = this.database
       .prepare(
@@ -3047,10 +3150,12 @@ export class AgentTaskStore {
           )
         : [];
       const inputImages = runId ? this.taskInputImageMetadata(taskId, runId) : [];
+      const files = runId ? this.inputFileReferences(runId) : [];
       const item = {
         ...row,
         ...(images.length ? { images } : {}),
         ...(inputImages.length ? { inputImages } : {}),
+        ...(files.length ? { files } : {}),
       };
       bytes += Buffer.byteLength(JSON.stringify(item));
       if (bytes > 4 * 1024 * 1024) break;

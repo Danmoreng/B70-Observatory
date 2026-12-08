@@ -7,6 +7,7 @@ import {
 import type { RunnerConfig } from '../runner/config.js';
 import type { AgentProject } from '@observatory/contracts';
 import { join } from 'node:path';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { agentRunDeadline, secondsUntil } from './working-hours.js';
 
 export function createDurableEnvironment(
@@ -16,7 +17,8 @@ export function createDurableEnvironment(
   sandboxRunId: string,
   npmToken?: string,
   sandboxEndsAt = agentRunDeadline(new Date()).sandboxEndsAt,
-  readOnly = false
+  readOnly = false,
+  inputFilesPath?: string
 ) {
   const options = {
     runId: sandboxRunId,
@@ -24,6 +26,7 @@ export function createDurableEnvironment(
     runtimeRoot: config.supportRoot,
     runtimeExecutable: 'durable-env-entry.js',
     readOnly,
+    inputFilesPath,
     ...(!readOnly && config.browserRuntimeRoot
       ? { browserRuntimeRoot: config.browserRuntimeRoot }
       : {}),
@@ -54,6 +57,27 @@ export function createDurableEnvironment(
     async close() {
       connection.close();
       await stopSandboxedJob(sandboxRunId).catch(() => undefined);
+      if (inputFilesPath !== undefined) await rm(inputFilesPath, { recursive: true, force: true });
     },
   };
+}
+
+export async function prepareDurableInputFiles(
+  root: string,
+  files: ReadonlyArray<{ name: string; data: Uint8Array }>
+): Promise<string[]> {
+  await mkdir(root, { recursive: true, mode: 0o700 });
+  const paths: string[] = [];
+  try {
+    for (const [index, file] of files.entries()) {
+      // Filenames have already been validated as single path components at admission.
+      const name = `${index + 1}-${file.name}`;
+      await writeFile(join(root, name), file.data, { mode: 0o600 });
+      paths.push(`/task-inputs/${name}`);
+    }
+    return paths;
+  } catch (error) {
+    await rm(root, { recursive: true, force: true });
+    throw error;
+  }
 }

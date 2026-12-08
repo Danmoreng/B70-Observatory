@@ -74,6 +74,20 @@ function messageText(content: unknown): string {
     .filter(Boolean)
     .join('\n');
 }
+
+type ChatFileReference = { id: string; name: string };
+
+function chatFileContent(files?: readonly ChatFileReference[]) {
+  if (!files?.length) return [];
+  const references = files.map(({ id, name }) => ({ id, name }));
+  return [
+    {
+      type: 'text' as const,
+      text: `Chat attachments (use their IDs with chat tools): ${JSON.stringify(references)}`,
+    },
+  ];
+}
+
 export interface DurableManagerOptions extends Pick<
   AgentManagerOptions,
   'beforePublish' | 'onSteeringConfirmed' | 'onImage' | 'onInputImage'
@@ -89,11 +103,13 @@ export interface DurableManagerOptions extends Pick<
   env: ExecutionEnv;
   chat?: boolean;
   workspaceChat?: boolean;
+  inputFileReferences?: readonly ChatFileReference[];
   cancelledChatMessages?: ReadonlyArray<{
     turnId: string;
     text: string;
     createdAt: string;
     loadImages: () => StartAgentRunRequest['images'];
+    loadFiles?: () => readonly ChatFileReference[];
   }>;
   browser: boolean;
   desktop?: boolean;
@@ -385,6 +401,7 @@ export class DurableAgentManager {
           type: 'text',
           text: `[Earlier chat message from ${message.createdAt} · cancelled before start]\n${message.text}`,
         },
+        ...chatFileContent(message.loadFiles?.()),
       ];
       for (const image of message.loadImages() ?? []) {
         content.push({ type: 'image', mimeType: image.mimeType, data: image.data });
@@ -416,7 +433,10 @@ export class DurableAgentManager {
       return submission;
     }
     const metadata: AgentTimelineImage[] = [];
-    const content: Array<{ type: 'text'; text: string } | ImageContent> = [{ type: 'text', text }];
+    const content: Array<{ type: 'text'; text: string } | ImageContent> = [
+      { type: 'text', text },
+      ...chatFileContent(kind === 'task' ? this.options.inputFileReferences : undefined),
+    ];
     for (const image of images ?? []) {
       content.push({ type: 'image', mimeType: image.mimeType, data: image.data });
       const stored = this.options.onInputImage?.({

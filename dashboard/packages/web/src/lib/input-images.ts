@@ -99,7 +99,7 @@ async function encode(
   };
 }
 
-function readDataUrl(blob: Blob): Promise<string> {
+export function readDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () =>

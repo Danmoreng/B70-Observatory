@@ -1,10 +1,23 @@
 import { createHash } from 'node:crypto';
 import { defineTool, type ToolRegistration } from '@earendil-works/pi-durable';
-import { int, obj, opt, str } from '@earendil-works/pi-schema';
-import type { AgentRunSnapshot, StartAgentRunRequest } from '@observatory/contracts';
+import { arr, int, obj, opt, str } from '@earendil-works/pi-schema';
+import {
+  AgentInputFilesSchema,
+  MAX_AGENT_FILES,
+  type AgentProject,
+  type AgentRunSnapshot,
+  type CancelAgentRunRequest,
+  type CreateAgentProjectRequest,
+  type StartAgentRunRequest,
+} from '@observatory/contracts';
 import type { MemoryStore } from '../memory/store.js';
 import type { AgentTaskStore } from './task-store.js';
 import { createImagePreview } from '../durable/image-assets.js';
+
+function toolRequestId(fields: readonly string[]): string {
+  const hex = createHash('sha256').update(JSON.stringify(fields)).digest('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
 
 /** Project IDs are resolved and validated by the runner before admitting any work. */
 export function taskCreationTools(binding: {
@@ -13,6 +26,7 @@ export function taskCreationTools(binding: {
   turnId?: string;
   create: (request: StartAgentRunRequest) => Promise<AgentRunSnapshot>;
   taskIdForRun: (runId: string) => string;
+  getAttachment?: (attachmentId: string) => { name: string; data: Buffer };
 }): ToolRegistration[] {
   return [
     defineTool({
@@ -22,12 +36,24 @@ export function taskCreationTools(binding: {
           ? 'Queue a new independent coding task in the current project.'
           : 'Queue a new independent coding task. Set projectId to the exact ID returned by list_projects.',
         'Use only when the user explicitly asks to start work. Tasks start automatically when a slot is available and cannot create further tasks. A task inherits no unsaved changes and its results are never accepted or published automatically.',
+        ...(binding.getAttachment
+          ? [
+              'To hand off existing images or files, supply attachmentIds from list_chat_attachments. The task gets the original bytes as read-only files under /task-inputs.',
+            ]
+          : []),
       ].join(' '),
       parameters: obj({
         name: str({ minLength: 1, maxLength: 160 }),
         task: str({ minLength: 1, maxLength: 65536 }),
         ...(binding.projectId === undefined
           ? { projectId: opt(str({ minLength: 36, maxLength: 36 })) }
+          : {}),
+        ...(binding.getAttachment
+          ? {
+              attachmentIds: opt(
+                arr(str({ minLength: 36, maxLength: 36 }), { maxItems: MAX_AGENT_FILES })
+              ),
+            }
           : {}),
       }),
       executionMode: 'sequential',
@@ -38,26 +64,33 @@ export function taskCreationTools(binding: {
         const projectId = binding.projectId ?? args.projectId;
         if (!name || !request || typeof projectId !== 'string' || !projectId)
           throw new Error('A project ID, name and instructions are required.');
+        const getAttachment = binding.getAttachment;
+        const attachmentIds = Array.isArray(args.attachmentIds)
+          ? [...new Set<string>(args.attachmentIds)]
+          : [];
+        const files = getAttachment
+          ? attachmentIds.map((id) => {
+              const file = getAttachment(id);
+              return { name: file.name, data: file.data.toString('base64') };
+            })
+          : [];
+        if (files.length) AgentInputFilesSchema.parse(files);
         const task =
           binding.projectId === undefined
             ? request +
               '\n\nWorkstation schedule (Europe/Berlin): No substantial new work from 22:45, save and stop by 22:55, shutdown at 23:00.'
             : request;
-        const hex = createHash('sha256')
-          .update(
-            JSON.stringify(
-              binding.projectId === undefined
-                ? [binding.turnId, projectId, name, task]
-                : [binding.turnId ?? binding.taskId, name, task]
-            )
-          )
-          .digest('hex');
-        const idempotencyKey = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+        const idempotencyKey = toolRequestId(
+          binding.projectId === undefined
+            ? [binding.turnId ?? binding.taskId, projectId, name, task, ...attachmentIds]
+            : [binding.turnId ?? binding.taskId, name, task]
+        );
         const snapshot = await binding.create({
           projectId,
           name,
           task,
           idempotencyKey,
+          ...(files.length ? { files } : {}),
         });
         if (!snapshot.runId) throw new Error('The queued task has no run ID.');
         const taskId = binding.taskIdForRun(snapshot.runId);
@@ -69,6 +102,7 @@ export function taskCreationTools(binding: {
                 taskId,
                 runId: snapshot.runId,
                 status: snapshot.status,
+                ...(files.length ? { attachments: files.map(({ name }) => name) } : {}),
                 url: `/#/agent/${taskId}`,
               }),
             },
@@ -91,6 +125,9 @@ export function workspaceChatTools(binding: {
   runId: string;
   vision: boolean;
   status: () => unknown;
+  turnId: string;
+  createProject: (request: CreateAgentProjectRequest) => Promise<AgentProject>;
+  cancel: (request: CancelAgentRunRequest) => Promise<AgentRunSnapshot>;
 }): ToolRegistration[] {
   const { tasks, memory } = binding;
   return [
@@ -143,6 +180,7 @@ export function workspaceChatTools(binding: {
             projectId: item.projectId,
             project: item.projectName,
             status: item.latestRun.status,
+            runId: item.latestRun.id,
             updatedAt: item.updatedAt,
             url: `/#/agent/${item.id}`,
           })),
@@ -168,6 +206,7 @@ export function workspaceChatTools(binding: {
           title: task.title,
           project: task.projectName,
           status: task.latestRun.status,
+          runId: task.latestRun.id,
           reason: task.latestRun.reason,
           request: messages[0]?.text.slice(0, 4000),
           answer: answer?.text.slice(0, 6000),
@@ -188,12 +227,89 @@ export function workspaceChatTools(binding: {
         return toolData(binding.status());
       },
     }),
+    defineTool({
+      name: 'list_chat_attachments',
+      description:
+        'List files uploaded to this chat and saved images, newest first. Use an exact attachment ID to inspect it or pass it to create_task. The list includes earlier days.',
+      parameters: obj({ offset: opt(int({ minimum: 0 })) }),
+      replay: 'safe',
+      executionMode: 'sequential',
+      async execute({ offset = 0 }) {
+        return toolData(tasks.listChatAttachments(binding.taskId, offset));
+      },
+    }),
+    defineTool({
+      name: 'read_chat_file',
+      description:
+        'Read an uploaded UTF-8 text file from this chat. Returns up to 12,000 characters, with an offset for the next chunk. Binary files can be passed to a task by ID.',
+      parameters: obj({
+        attachmentId: str({ minLength: 36, maxLength: 36 }),
+        offset: opt(int({ minimum: 0 })),
+      }),
+      replay: 'safe',
+      executionMode: 'sequential',
+      async execute({ attachmentId, offset = 0 }) {
+        const file = tasks.getChatAttachment(binding.taskId, attachmentId);
+        if (file.mimeType || file.data.includes(0)) throw new Error('This attachment is binary.');
+        const text = new TextDecoder('utf-8', { fatal: true }).decode(file.data);
+        const end = offset + 12_000;
+        return toolData({
+          name: file.name,
+          text: text.slice(offset, end),
+          nextOffset: end < text.length ? end : undefined,
+        });
+      },
+    }),
+    defineTool({
+      name: 'create_app_project',
+      description:
+        'Create a local empty app project when the user explicitly requests a new standalone app or website. Use its ID to start a coding task. It stays local and is not published.',
+      parameters: obj({ name: str({ minLength: 1, maxLength: 160 }) }),
+      replay: 'safe',
+      executionMode: 'sequential',
+      async execute({ name }) {
+        const idempotencyKey = toolRequestId([binding.turnId, 'app', name.trim()]);
+        const project = await binding.createProject({
+          name,
+          source: { kind: 'app' },
+          idempotencyKey,
+        });
+        return toolData({ id: project.id, name: project.name, url: `/#/projects/${project.id}` });
+      },
+    }),
+    defineTool({
+      name: 'cancel_task',
+      description:
+        'Cancel a specific queued or running coding task run. Only use when the user explicitly asks to stop it. Get the exact task ID and run ID from list_tasks or get_task first.',
+      parameters: obj({
+        taskId: str({ minLength: 36, maxLength: 36 }),
+        runId: str({ minLength: 36, maxLength: 36 }),
+      }),
+      replay: 'safe',
+      executionMode: 'sequential',
+      async execute({ taskId, runId }) {
+        if (tasks.isChat(taskId)) throw new Error('Select a coding task.');
+        const { task } = tasks.getTask(taskId);
+        const run = task.latestRun;
+        if (run.id !== runId) throw new Error('The task has advanced to another run.');
+        if (!['queued', 'starting', 'running'].includes(run.status))
+          return toolData({ taskId, status: run.status });
+        const idempotencyKey = toolRequestId([binding.turnId, 'cancel', run.id]);
+        const snapshot = await binding.cancel({
+          runId: run.id,
+          expectedRunVersion: run.version,
+          expectedTaskVersion: task.version,
+          idempotencyKey,
+        });
+        return toolData({ taskId, status: snapshot.status });
+      },
+    }),
     ...(binding.vision
       ? [
           defineTool({
             name: 'view_chat_image',
             description:
-              'Look at an actual generated image saved in this conversation. With no arguments this opens the newest image. Use index 2 for the previous one, or an exact imageId returned by generate_image. Use this when discussing a previously generated image whose pixels are not in your current context.',
+              'Inspect an image saved in this conversation. With no arguments this opens the newest generated image. Use index 2 for the previous generated image, or use an exact imageId from list_chat_attachments or generate_image.',
             parameters: obj({
               index: opt(int({ minimum: 1, maximum: 1000 })),
               imageId: opt(str({ minLength: 36, maxLength: 36 })),
@@ -201,7 +317,10 @@ export function workspaceChatTools(binding: {
             replay: 'safe',
             executionMode: 'sequential',
             async execute({ index, imageId }) {
-              const image = tasks.getChatGeneratedImage(binding.taskId, index, imageId);
+              const image = imageId
+                ? tasks.getChatAttachment(binding.taskId, imageId)
+                : tasks.getChatGeneratedImage(binding.taskId, index, imageId);
+              if (!image.mimeType) throw new Error('Choose a saved image from this chat.');
               const preview = await createImagePreview(image.data);
               return {
                 output: [

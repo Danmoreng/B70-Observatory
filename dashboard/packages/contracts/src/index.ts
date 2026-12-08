@@ -509,7 +509,7 @@ export const AppPreviewSchema = z
 export type AppPreview = z.infer<typeof AppPreviewSchema>;
 
 /** Model-ready image copies, independent of original file size at selection. */
-export const MAX_AGENT_INPUT_BODY_BYTES = 8 * 1024 * 1024;
+export const MAX_AGENT_INPUT_BODY_BYTES = 12 * 1024 * 1024;
 // Automatic encoding target for uploaded model-ready reference copies.
 export const AGENT_MODEL_IMAGE_TARGET_BYTES = 1024 * 1024;
 export const AgentInputImageSchema = z
@@ -526,6 +526,55 @@ export const AgentInputImageSchema = z
   .strict();
 export type AgentInputImage = z.infer<typeof AgentInputImageSchema>;
 const AgentInputImagesSchema = z.array(AgentInputImageSchema).min(1).max(4);
+
+export const MAX_AGENT_FILE_BYTES = 4 * 1024 * 1024;
+export const MAX_AGENT_FILES = 4;
+const AgentFileNameSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(160)
+  .refine(
+    (name) =>
+      name !== '.' &&
+      name !== '..' &&
+      !/[\\/]/.test(name) &&
+      new TextEncoder().encode(name).length <= 240 &&
+      [...name].every(
+        (character) => character.charCodeAt(0) >= 32 && character.charCodeAt(0) !== 127
+      )
+  );
+const AgentInputFileSchema = z
+  .object({
+    name: AgentFileNameSchema,
+    data: z
+      .string()
+      .max(Math.ceil(MAX_AGENT_FILE_BYTES / 3) * 4)
+      .regex(/^[A-Za-z0-9+/]*={0,2}$/)
+      .refine((value) => value.length % 4 === 0),
+  })
+  .strict();
+export type AgentInputFile = z.infer<typeof AgentInputFileSchema>;
+export const AgentInputFilesSchema = z
+  .array(AgentInputFileSchema)
+  .min(1)
+  .max(MAX_AGENT_FILES)
+  .refine(
+    (files) =>
+      files.reduce(
+        (total, { data }) =>
+          total + (data.length / 4) * 3 - (data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0),
+        0
+      ) <= MAX_AGENT_FILE_BYTES,
+    'File attachments exceed the combined 4 MiB limit.'
+  );
+const AgentFileAttachmentSchema = z
+  .object({
+    id: z.string().uuid(),
+    name: AgentFileNameSchema,
+    byteLength: z.number().int().min(0).max(MAX_AGENT_FILE_BYTES),
+  })
+  .strict();
 
 /** A visual selection is context, never an expansion of the project's edit permissions. */
 export const ArchitectureTargetSchema = z
@@ -595,6 +644,7 @@ export const StartAgentRunRequestSchema = z
     architectureTarget: ArchitectureTargetSchema.optional(),
     task: z.string().trim().min(1).max(65_536),
     images: AgentInputImagesSchema.optional(),
+    files: AgentInputFilesSchema.optional(),
     durationMinutes: AgentRunDurationMinutesSchema.optional(),
     name: z.string().trim().min(1).max(160).optional(),
     /** Stable client-generated key; retries with the same content reuse one run. */
@@ -607,6 +657,7 @@ export const ContinueAgentTaskRequestSchema = z
   .object({
     taskId: z.string().uuid(),
     images: AgentInputImagesSchema.optional(),
+    files: AgentInputFilesSchema.optional(),
     message: z.string().trim().min(1).max(65_536),
     idempotencyKey: z.string().uuid(),
   })
@@ -615,6 +666,7 @@ export type ContinueAgentTaskRequest = z.infer<typeof ContinueAgentTaskRequestSc
 
 export const QueueAgentFollowupRequestSchema = ContinueAgentTaskRequestSchema.omit({
   images: true,
+  files: true,
 });
 export type QueueAgentFollowupRequest = z.infer<typeof QueueAgentFollowupRequestSchema>;
 
@@ -864,6 +916,7 @@ export const ChatTranscriptPageSchema = z
         DurableTaskMessageSchema.extend({
           images: z.array(AgentTimelineImageSchema).min(1).max(16).optional(),
           inputImages: z.array(AgentTimelineImageSchema).min(1).max(4).optional(),
+          files: z.array(AgentFileAttachmentSchema).min(1).max(MAX_AGENT_FILES).optional(),
         })
       )
       .max(100),
