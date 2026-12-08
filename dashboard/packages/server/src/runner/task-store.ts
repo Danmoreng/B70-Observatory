@@ -2990,6 +2990,25 @@ export class AgentTaskStore {
     );
   }
 
+  cancelledChatMessages(taskId: string, beforeTurnId: string) {
+    return this.database
+      .prepare(
+        `SELECT r.id AS runId, t.id AS turnId, m.text, m.created_at AS createdAt
+           FROM agent_turns t
+           JOIN agent_runs r ON r.turn_id=t.id
+           JOIN agent_messages m ON m.run_id=r.id AND m.role='user'
+          WHERE t.task_id=? AND r.status='cancelled' AND r.started_at IS NULL
+            AND t.ordinal < (SELECT ordinal FROM agent_turns WHERE task_id=? AND id=?)
+          ORDER BY t.ordinal`
+      )
+      .all(taskId, taskId, beforeTurnId) as {
+      runId: string;
+      turnId: string;
+      text: string;
+      createdAt: string;
+    }[];
+  }
+
   chatTranscript(taskId: string, before?: string) {
     if (!this.isChat(taskId)) throw new TaskStoreError('not_found', 'Chat not found.');
     const pageSize = 40;

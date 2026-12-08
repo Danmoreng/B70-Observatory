@@ -89,6 +89,12 @@ export interface DurableManagerOptions extends Pick<
   env: ExecutionEnv;
   chat?: boolean;
   workspaceChat?: boolean;
+  cancelledChatMessages?: ReadonlyArray<{
+    turnId: string;
+    text: string;
+    createdAt: string;
+    loadImages: () => StartAgentRunRequest['images'];
+  }>;
   browser: boolean;
   desktop?: boolean;
   closeEnvironment: () => Promise<void>;
@@ -331,6 +337,7 @@ export class DurableAgentManager {
       return this.snapshot();
     }
     this.setState({ status: 'running', name: input.name, task: input.task });
+    await this.restoreCancelledChatMessages();
     const submission = await this.submit(input.task, this.options.requestId, 'task', input.images);
     this.monitoring = this.monitor(submission);
     this.hardTimer = setTimeout(
@@ -367,6 +374,33 @@ export class DurableAgentManager {
       ),
     });
     return this.snapshot();
+  }
+  private async restoreCancelledChatMessages(): Promise<void> {
+    for (const message of this.options.cancelledChatMessages ?? []) {
+      const requestId = message.turnId;
+      if (await this.storage!.submissionByRequest(this.conversation!.id, requestId, ctx)) continue;
+      // A passive write admits history without starting a turn or invoking tools.
+      const content: Array<{ type: 'text'; text: string } | ImageContent> = [
+        {
+          type: 'text',
+          text: `[Earlier chat message from ${message.createdAt} · cancelled before start]\n${message.text}`,
+        },
+      ];
+      for (const image of message.loadImages() ?? []) {
+        content.push({ type: 'image', mimeType: image.mimeType, data: image.data });
+      }
+      await this.conversation!.submit(
+        {
+          type: 'write',
+          requestId,
+          entry: {
+            kind: 'b70.cancelled-chat-input',
+            model: [{ role: 'user', content, timestamp: Date.parse(message.createdAt) }],
+          },
+        },
+        ctx
+      );
+    }
   }
   private async submit(
     text: string,
@@ -604,6 +638,7 @@ export class DurableAgentManager {
   private entry(entry: EntryRecord): void {
     if (this.seenEntries.has(entry.id)) return;
     this.seenEntries.add(entry.id);
+    if (entry.kind === 'b70.cancelled-chat-input') return; // Already displayed by the chat transcript.
     for (const message of entry.model ?? []) {
       if (this.options.workspaceChat && message.timestamp < Date.parse(this.state.startedAt!))
         continue;
