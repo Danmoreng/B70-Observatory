@@ -44,7 +44,7 @@ export interface ObservedInferenceTelemetry {
   firstTokenMs?: number;
 }
 
-/** Read-only side channel for chat-completion JSON and SSE. Never edits bytes. */
+/** Read-only side channel for completion and Responses JSON and SSE. */
 export function createInferenceTelemetryObserver(
   contentType: string,
   start?: number,
@@ -81,7 +81,23 @@ export function createInferenceTelemetryObserver(
     }
     if (!payload) return;
     validJson = true;
-    if (payload.error !== undefined && payload.error !== null) observed.failed = true;
+    const response = object(payload.response) ?? payload;
+    if (response.error !== undefined && response.error !== null) observed.failed = true;
+    if (payload.type === 'response.failed') observed.failed = true;
+    if (payload.type === 'response.completed' || payload.type === 'response.incomplete')
+      finalChoice = true;
+    if (
+      start !== undefined &&
+      observed.firstTokenMs === undefined &&
+      typeof payload.delta === 'string' &&
+      payload.delta.length > 0 &&
+      typeof payload.type === 'string' &&
+      /^response\.(output_text|reasoning_summary_text|reasoning_text|function_call_arguments|custom_tool_call_input)\.delta$/.test(
+        payload.type
+      )
+    ) {
+      observed.firstTokenMs = Math.max(0, now() - start);
+    }
     if (Array.isArray(payload.choices)) {
       for (const choice of payload.choices) {
         const item = object(choice);
@@ -112,17 +128,17 @@ export function createInferenceTelemetryObserver(
         }
       }
     }
-    const usage = object(payload.usage);
+    const usage = object(response.usage);
     if (usage) {
-      const details = object(usage.prompt_tokens_details);
+      const details = object(usage.prompt_tokens_details ?? usage.input_tokens_details);
       const next: InferenceUsage = {
-        inputTokens: count(usage.prompt_tokens),
-        outputTokens: count(usage.completion_tokens),
+        inputTokens: count(usage.prompt_tokens ?? usage.input_tokens),
+        outputTokens: count(usage.completion_tokens ?? usage.output_tokens),
         cachedInputTokens: count(details?.cached_tokens),
       };
       if (Object.values(next).some((value) => value !== null)) observed.usage = next;
     }
-    const timings = object(payload.timings);
+    const timings = object(response.timings);
     if (timings) {
       // llama.cpp / Strata chat completions report these pairs per request.
       // prompt_n excludes cache_n; usage.prompt_tokens does not. Do not replace

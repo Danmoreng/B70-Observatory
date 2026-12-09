@@ -14,7 +14,7 @@ import type { RunnerConfig } from '../../src/runner/config.js';
 import { createInferenceRelay } from '../../src/runner/inference-relay.js';
 import { request } from 'node:http';
 
-it('preserves the latest generated pixels and text when the transcript exceeds the vision window', async () => {
+it('preserves every image and its text in a transcript with more than 32 images', async () => {
   const messages = Array.from({ length: 34 }, (_, index) => ({
     role: 'toolResult' as const,
     toolCallId: String(index),
@@ -28,13 +28,13 @@ it('preserves the latest generated pixels and text when the transcript exceeds t
   }));
   const result = await createModelImageProjection(false)({ messages });
   expect(result.messages).toHaveLength(34);
-  expect(result.messages[0]?.content).toEqual([{ type: 'text', text: 'Image 0' }]);
-  expect(result.messages[1]?.content).toEqual([{ type: 'text', text: 'Image 1' }]);
+  expect(result.messages[0]?.content).toEqual(messages[0]?.content);
+  expect(result.messages[1]?.content).toEqual(messages[1]?.content);
   expect(result.messages[33]?.content[1]).toMatchObject({ type: 'image', data: '33' });
   expect(messages[0]?.content).toHaveLength(2);
 });
 
-it('bounds image bytes after encoding and reuses a byte-identical screenshot across requests', async () => {
+it('leaves old images in place and reuses a byte-identical screenshot across requests', async () => {
   const width = 300;
   const height = 200;
   const pixels = Buffer.alloc(width * height * 3);
@@ -63,9 +63,7 @@ it('bounds image bytes after encoding and reuses a byte-identical screenshot acr
   const messages = [old, recent, observation];
   const first = await project({ messages });
   const next = await project({ messages: [...messages, { ...old, content: 'Continue' }] });
-  expect(first.messages[0]?.content).toEqual([
-    { type: 'text', text: '[Earlier image omitted from model context]' },
-  ]);
+  expect(first.messages[0]).toBe(old);
   expect(first.messages[1]).toBe(recent);
   expect(first.messages[2]).toEqual(next.messages[2]);
   const image = (first.messages[2] as typeof observation).content[0]!;

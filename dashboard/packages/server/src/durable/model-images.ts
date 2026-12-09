@@ -1,15 +1,13 @@
 import { createHash } from 'node:crypto';
-import type { Context, ImageContent, TextContent } from '@earendil-works/pi-ai';
+import type { Context, ImageContent } from '@earendil-works/pi-ai';
 import sharp from 'sharp';
 import { xeServeWebpToJpeg } from '../gateway/xe-serve-images.js';
 
-const MAX_IMAGES = 32;
-const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const MAX_CACHED_PREVIEWS = 64;
 const MAX_CACHED_PREVIEW_BYTES = 512 * 1024;
 
-/** Project the newest images into the model request without editing the saved transcript. */
-export function createModelImageProjection(xeServe: boolean) {
+/** Encode model previews without editing the saved transcript or changing pixel coordinates. */
+export function createModelImageEncoder() {
   const previews = new Map<string, Promise<string | undefined>>();
 
   function preview(image: ImageContent, screenshot: boolean): Promise<string | undefined> {
@@ -41,55 +39,45 @@ export function createModelImageProjection(xeServe: boolean) {
     return pending;
   }
 
+  return async (image: ImageContent, screenshotTool: boolean, xeServe: boolean) => {
+    const screenshot = screenshotTool && image.mimeType === 'image/png';
+    const data =
+      screenshot || (xeServe && image.mimeType === 'image/webp')
+        ? await preview(image, screenshot)
+        : undefined;
+    return data ? { ...image, mimeType: 'image/jpeg', data } : image;
+  };
+}
+
+export function isScreenshotTool(name: string) {
+  return /^(browser|desktop)_/.test(name);
+}
+
+export function createModelImageProjection(xeServe: boolean) {
+  const encode = createModelImageEncoder();
   return async function project<T extends Context>(context: T, signal?: AbortSignal): Promise<T> {
     const messages = context.messages.slice();
-    let imagesLeft = MAX_IMAGES;
-    let bytesLeft = MAX_IMAGE_BYTES;
     let changed = false;
-    for (let index = messages.length - 1; index >= 0; index--) {
+    for (let index = 0; index < messages.length; index++) {
       const message = messages[index]!;
       if (
         (message.role !== 'user' && message.role !== 'toolResult') ||
         typeof message.content === 'string'
       )
         continue;
-      const screenshotTool =
-        message.role === 'toolResult' && /^(browser|desktop)_/.test(message.toolName);
-      const content: (TextContent | ImageContent)[] = [];
+      const screenshotTool = message.role === 'toolResult' && isScreenshotTool(message.toolName);
+      const content = message.content.slice();
       let updated = false;
-      for (const part of message.content.slice().reverse()) {
-        if (part.type !== 'image') {
-          content.push(part);
-          continue;
-        }
+      for (const [partIndex, part] of message.content.entries()) {
+        if (part.type !== 'image') continue;
         signal?.throwIfAborted();
-        if (imagesLeft === 0 || bytesLeft === 0) {
-          updated = true;
-          continue;
-        }
-        const screenshot = screenshotTool && part.mimeType === 'image/png';
-        const data =
-          screenshot || (xeServe && part.mimeType === 'image/webp')
-            ? await preview(part, screenshot)
-            : undefined;
-        const image = data ? { ...part, mimeType: 'image/jpeg', data } : part;
-        if (image.data.length > bytesLeft) {
-          updated = true;
-          continue;
-        }
-        content.push(image);
-        imagesLeft--;
-        bytesLeft -= image.data.length;
+        const image = await encode(part, screenshotTool, xeServe);
+        content[partIndex] = image;
         updated ||= image !== part;
       }
       if (updated) {
         changed = true;
-        messages[index] = {
-          ...message,
-          content: content.length
-            ? content.reverse()
-            : [{ type: 'text', text: '[Earlier image omitted from model context]' }],
-        };
+        messages[index] = { ...message, content };
       }
     }
     signal?.throwIfAborted();
