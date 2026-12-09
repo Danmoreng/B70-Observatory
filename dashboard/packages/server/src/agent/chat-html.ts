@@ -69,11 +69,20 @@ export function renderChatHtml(fragment: string): string {
     allowVulnerableTags: true,
     parseStyleAttributes: false,
   });
+  // Match the chat's dark palette and type (web/src/styles.css). Keep the
+  // document canvas transparent; an authored component can still pick a fill.
   return (
     '<!doctype html><html><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width,initial-scale=1">' +
-    '<style>body{margin:0;padding:14px;box-sizing:border-box;font:14px/1.45 system-ui;color:#172131;background:#fcfdff;overflow-wrap:anywhere}*,*::before,*::after{box-sizing:border-box}</style>' +
-    '</head><body>' +
+    '<meta name="color-scheme" content="dark">' +
+    '<style>' +
+    ':root{color-scheme:dark;--bg:#101112;--panel:#181a1d;--raised:#202327;' +
+    '--border:#30343a;--text:#edf2f7;--dim:#9aa4b2;--accent:#14b8a6}' +
+    'html,body{background:transparent}' +
+    "body{margin:0;padding:0;font:14px/1.5 'Segoe UI',system-ui,sans-serif;color:var(--text);overflow-wrap:anywhere}" +
+    '*,*::before,*::after{box-sizing:border-box}' +
+    'body > :first-child{margin-block-start:0}body > :last-child{margin-block-end:0}' +
+    '</style></head><body>' +
     clean +
     '</body></html>'
   );

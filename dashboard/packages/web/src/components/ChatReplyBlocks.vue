@@ -24,19 +24,17 @@ function previewUrl(chatId: string, previewId: string) {
         </a>
       </li>
     </ul>
-    <figure v-for="preview in message.htmlPreviews" :key="preview.id" class="html-preview">
-      <figcaption>
-        <small>{{ t('chat.htmlPreview') }}</small> {{ preview.title }}
-      </figcaption>
-      <iframe
-        :src="previewUrl(message.taskId, preview.id)"
-        :title="preview.title"
-        :height="preview.height"
-        sandbox=""
-        referrerpolicy="no-referrer"
-        loading="lazy"
-      ></iframe>
-    </figure>
+    <iframe
+      v-for="preview in message.htmlPreviews"
+      :key="preview.id"
+      class="html-preview"
+      :src="previewUrl(message.taskId, preview.id)"
+      :title="preview.title"
+      :height="preview.height"
+      sandbox=""
+      referrerpolicy="no-referrer"
+      loading="lazy"
+    ></iframe>
   </div>
 </template>
 
@@ -80,32 +78,17 @@ function previewUrl(chatId: string, previewId: string) {
   display: block;
   overflow-wrap: anywhere;
 }
-.task-card small,
-.html-preview small {
+.task-card small {
   color: var(--dim);
   font-size: 12px;
 }
 .html-preview {
-  min-width: 0;
-  margin: 0;
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--panel);
-}
-.html-preview figcaption {
-  padding: 8px 12px;
-  font-size: 13px;
-  overflow-wrap: anywhere;
-}
-.html-preview small {
-  margin-inline-end: 8px;
-}
-.html-preview iframe {
   display: block;
   width: 100%;
+  min-width: 0;
   max-width: 100%;
   border: 0;
-  background: #fcfdff;
+  background: transparent;
+  color-scheme: dark;
 }
 </style>

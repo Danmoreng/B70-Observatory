@@ -203,6 +203,8 @@ describe('LAN browser authentication', () => {
     );
     expect(preview.headers['cache-control']).toBe('no-store');
     expect(preview.body).toContain('<style>.box{color:red}</style><h2 class="box">Demo</h2>');
+    expect(preview.body).toContain('html,body{background:transparent}');
+    expect(preview.body).toContain('body{margin:0;padding:0;');
     expect(preview.body).not.toMatch(/onclick|example\.test|<script|documents?\.write/);
   });
 

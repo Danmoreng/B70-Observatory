@@ -166,7 +166,7 @@ export function workspaceChatTools(binding: {
     defineTool({
       name: 'render_html',
       description:
-        'Render a self-contained HTML and CSS preview directly in this chat. Use for mockups, diagrams, tables, or reports when useful. Write a responsive HTML fragment with optional style tags; no JavaScript, forms, navigation, or external assets. The preview is isolated and persists in the current turn. Keep a short plain-text explanation in the reply.',
+        'Render a self-contained HTML and CSS preview directly in this chat. Use for mockups, diagrams, tables, or reports when useful. Write a responsive HTML fragment with optional style tags. The canvas is transparent and matches the dark chat; leave the overall background transparent, and prefer the provided --text, --dim, --accent, --panel, and --border CSS colors. Add a background only inside a component if it helps. Set height to fit the content. No JavaScript, forms, navigation, or external assets. The preview is isolated and persists in the current turn. Keep a short plain-text explanation in the reply.',
       parameters: obj({
         title: str({ minLength: 1, maxLength: 100 }),
         html: str({ minLength: 1, maxLength: 16384 }),
