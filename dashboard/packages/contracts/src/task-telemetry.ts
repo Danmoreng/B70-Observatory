@@ -36,6 +36,8 @@ export const InferenceRequestTelemetrySchema = z
     finishedAt: UtcTimestamp,
     durationMs: Milliseconds,
     engineWaitMs: Milliseconds.optional(),
+    visionEncodeMs: Milliseconds.optional(),
+    firstTokenMs: Milliseconds.optional(),
     outcome: z.enum(['completed', 'failed']),
     usage: InferenceUsageSchema.nullable(),
     prefill: InferencePhaseTimingSchema.nullable(),
@@ -43,7 +45,14 @@ export const InferenceRequestTelemetrySchema = z
   })
   .strict()
   .superRefine((sample, context) => {
-    if (sample.outcome === 'failed' && (sample.usage || sample.prefill || sample.decode)) {
+    if (
+      sample.outcome === 'failed' &&
+      (sample.usage ||
+        sample.prefill ||
+        sample.decode ||
+        sample.visionEncodeMs !== undefined ||
+        sample.firstTokenMs !== undefined)
+    ) {
       context.addIssue({
         code: z.ZodIssueCode.custom,
         message: 'Failed requests cannot contribute completed phase measurements.',
@@ -69,6 +78,13 @@ export const InferenceTelemetryTotalsSchema = z
     /** Null means no completed request supplied a valid backend timing pair. */
     prefill: InferencePhaseTotalsSchema.nullable(),
     decode: InferencePhaseTotalsSchema.nullable(),
+    /** Only requests with explicit image-encoding instrumentation, never historical inferred times. */
+    prefillWithoutVision: InferencePhaseTotalsSchema.nullable().optional(),
+    visionEncoding: z
+      .object({ durationMs: Milliseconds, samples: Count.positive() })
+      .strict()
+      .optional(),
+    firstToken: z.object({ meanMs: Milliseconds, samples: Count.positive() }).strict().optional(),
     /** Old unambiguous single-run conversations can recover counts, never clocks. */
     usageSource: z.literal('durable-history').optional(),
     runtime: z

@@ -40,10 +40,16 @@ export interface ObservedInferenceTelemetry {
   usage: InferenceUsage | null;
   prefill: InferencePhaseTiming | null;
   decode: InferencePhaseTiming | null;
+  visionEncodeMs?: number;
+  firstTokenMs?: number;
 }
 
 /** Read-only side channel for chat-completion JSON and SSE. Never edits bytes. */
-export function createInferenceTelemetryObserver(contentType: string) {
+export function createInferenceTelemetryObserver(
+  contentType: string,
+  start?: number,
+  now = () => performance.now()
+) {
   const stream = contentType.toLowerCase().includes('text/event-stream');
   const decoder = new StringDecoder('utf8');
   let buffer = '';
@@ -78,7 +84,28 @@ export function createInferenceTelemetryObserver(contentType: string) {
     if (payload.error !== undefined && payload.error !== null) observed.failed = true;
     if (Array.isArray(payload.choices)) {
       for (const choice of payload.choices) {
-        const reason = object(choice)?.finish_reason;
+        const item = object(choice);
+        const delta = object(item?.delta);
+        const hasText = (value: unknown) => typeof value === 'string' && value.length > 0;
+        const hasToolArgs =
+          Array.isArray(delta?.tool_calls) &&
+          delta.tool_calls.some((tool) => {
+            const fn = object(object(tool)?.function);
+            return hasText(fn?.name) || hasText(fn?.arguments);
+          });
+        if (
+          stream &&
+          start !== undefined &&
+          observed.firstTokenMs === undefined &&
+          (hasText(item?.text) ||
+            hasText(delta?.content) ||
+            hasText(delta?.reasoning) ||
+            hasText(delta?.reasoning_content) ||
+            hasToolArgs)
+        ) {
+          observed.firstTokenMs = Math.max(0, now() - start);
+        }
+        const reason = item?.finish_reason;
         if (typeof reason === 'string' && reason.length > 0) {
           finalChoice = true;
           if (['error', 'cancel', 'cancelled'].includes(reason)) observed.failed = true;
@@ -101,7 +128,16 @@ export function createInferenceTelemetryObserver(contentType: string) {
       // prompt_n excludes cache_n; usage.prompt_tokens does not. Do not replace
       // missing phase clocks with total duration, TTFT or global /metrics data.
       observed.prefill = phase(timings.prompt_n, timings.prompt_ms);
-      observed.decode = phase(timings.predicted_n, timings.predicted_ms);
+      observed.decode = phase(timings.decode_n ?? timings.predicted_n, timings.predicted_ms);
+      if (
+        typeof timings.vision_encode_ms === 'number' &&
+        Number.isFinite(timings.vision_encode_ms) &&
+        timings.vision_encode_ms >= 0 &&
+        observed.prefill &&
+        timings.vision_encode_ms <= observed.prefill.durationMs
+      ) {
+        observed.visionEncodeMs = timings.vision_encode_ms;
+      }
     }
     const metrics = object(payload.metrics);
     if (metrics) {
@@ -181,7 +217,10 @@ export function createInferenceTelemetryObserver(contentType: string) {
       } else if (!jsonOversized && buffer) readPayload(buffer);
       observed.complete =
         !observed.failed && (stream ? terminated || finalChoice : validJson || jsonOversized);
-      if (!observed.complete) return { ...observed, usage: null, prefill: null, decode: null };
+      if (!observed.complete) {
+        const { complete, failed } = observed;
+        return { complete, failed, usage: null, prefill: null, decode: null };
+      }
       return observed;
     },
   };

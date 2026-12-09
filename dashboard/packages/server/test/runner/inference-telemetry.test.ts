@@ -157,3 +157,29 @@ describe('request-scoped inference observation', () => {
     });
   });
 });
+
+it('separates measured image encoding and times the first real SSE model fragment', () => {
+  let now = 110;
+  const observer = createInferenceTelemetryObserver('text/event-stream', 100, () => now);
+  const event = (value: unknown) =>
+    observer.push(Buffer.from(`data: ${JSON.stringify(value)}\n\n`));
+  event({ choices: [{ delta: { role: 'assistant', content: '' } }] });
+  now = 216;
+  event({ choices: [{ delta: { reasoning_content: 'first fragment' } }] });
+  now = 300;
+  event({ ...final, timings: { ...timings, vision_encode_ms: 20, decode_n: 19 } });
+  expect(observer.finish()).toMatchObject({
+    complete: true,
+    firstTokenMs: 116,
+    visionEncodeMs: 20,
+    prefill: { tokens: 100, durationMs: 50 },
+    decode: { tokens: 19, durationMs: 400 },
+  });
+});
+
+it('does not invent a first-token clock or image encoding for non-streamed legacy responses', () => {
+  const observer = createInferenceTelemetryObserver('application/json', 100, () => 400);
+  observer.push(Buffer.from(JSON.stringify(final)));
+  expect(observer.finish()).not.toHaveProperty('firstTokenMs');
+  expect(observer.finish()).not.toHaveProperty('visionEncodeMs');
+});

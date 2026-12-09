@@ -51,6 +51,17 @@ const input = computed(() => {
     description: t(showProcessed ? 'metrics.processedInputMethod' : 'metrics.uniqueInputMethod'),
   };
 });
+const cleanPrefill = computed(() => totals.value?.prefillWithoutVision);
+const prefill = computed(() => cleanPrefill.value ?? totals.value?.prefill);
+const prefillLabel = computed(() =>
+  cleanPrefill.value
+    ? 'metrics.prefillClean'
+    : totals.value?.prefill
+      ? 'metrics.prefillLegacy'
+      : 'metrics.prefill'
+);
+const seconds = (value: number | undefined) =>
+  value === undefined ? '–' : formatFixed(value / 1000, 2);
 const notice = computed(() =>
   totals.value?.completedRequests && totals.value.uniqueInputTokens == null
     ? t('metrics.inputUnavailable')
@@ -72,7 +83,7 @@ const notice = computed(() =>
         ? t('metrics.stale')
         : notice ||
           t('metrics.coverage', {
-            prefill: totals?.prefill?.samples ?? 0,
+            prefill: prefill?.samples ?? 0,
             decode: totals?.decode?.samples ?? 0,
             total: totals?.completedRequests ?? 0,
           })
@@ -97,14 +108,20 @@ const notice = computed(() =>
         </small>
       </div>
       <div :title="t('metrics.method')" :aria-description="t('metrics.method')">
-        <span>{{ t('metrics.prefill') }}</span
-        ><strong
-          >{{ formatFixed(totals?.prefill?.tokensPerSecond, 1) }} <small>tok/s</small></strong
-        >
+        <span>{{ t(prefillLabel) }}</span
+        ><strong>{{ formatFixed(prefill?.tokensPerSecond, 1) }} <small>tok/s</small></strong>
       </div>
       <div :title="t('metrics.method')" :aria-description="t('metrics.method')">
         <span>{{ t('metrics.decode') }}</span
         ><strong>{{ formatFixed(totals?.decode?.tokensPerSecond, 1) }} <small>tok/s</small></strong>
+      </div>
+      <div :title="t('metrics.imageMethod', { samples: totals?.visionEncoding?.samples ?? 0 })">
+        <span>{{ t('metrics.imageEncoding') }}</span>
+        <strong>{{ seconds(totals?.visionEncoding?.durationMs) }} <small>s</small></strong>
+      </div>
+      <div :title="t('metrics.firstTokenMethod', { samples: totals?.firstToken?.samples ?? 0 })">
+        <span>{{ t('metrics.firstToken') }}</span>
+        <strong>{{ seconds(totals?.firstToken?.meanMs) }} <small>s</small></strong>
       </div>
       <div :title="input.description">
         <span>{{ input.label }}</span

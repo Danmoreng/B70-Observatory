@@ -209,6 +209,14 @@ const en = {
   'metrics.task': 'Task performance',
   'metrics.run': 'Selected run',
   'metrics.prefill': 'Ø Prefill',
+  'metrics.prefillClean': 'Ø Prefill excl. image encoding',
+  'metrics.prefillLegacy': 'Ø Prefill (unsplit)',
+  'metrics.imageEncoding': 'Image encoding',
+  'metrics.imageMethod':
+    'Total image encoder time across {samples} instrumented requests. Cached images are not re-encoded.',
+  'metrics.firstToken': 'Ø Time to first token',
+  'metrics.firstTokenMethod':
+    'Mean from model request to first content, reasoning or tool-call delta over {samples} streamed requests.',
   'metrics.decode': 'Ø Decode',
   'metrics.runtime': 'Run time',
   'metrics.tokens': 'New input / output tokens',
@@ -1115,6 +1123,14 @@ const de: Record<TranslationKey, string> = {
   'metrics.task': 'Task-Leistung',
   'metrics.run': 'Ausgewählter Lauf',
   'metrics.prefill': 'Ø Prefill',
+  'metrics.prefillClean': 'Ø Prefill ohne Bild-Encoding',
+  'metrics.prefillLegacy': 'Ø Prefill (nicht getrennt)',
+  'metrics.imageEncoding': 'Bild-Encoding',
+  'metrics.imageMethod':
+    'Gesamte Bild-Encoder-Zeit aus {samples} instrumentierten Anfragen. Bilder im Cache werden nicht neu enkodiert.',
+  'metrics.firstToken': 'Ø Zeit bis zum ersten Token',
+  'metrics.firstTokenMethod':
+    'Mittlere Zeit ab Modellanfrage bis zum ersten Text-, Thinking- oder Tool-Call-Fragment aus {samples} Streams.',
   'metrics.decode': 'Ø Decode',
   'metrics.runtime': 'Laufzeit',
   'metrics.tokens': 'Neuer Input / Output-Tokens',

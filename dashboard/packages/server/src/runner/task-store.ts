@@ -328,7 +328,9 @@ CREATE TABLE IF NOT EXISTS agent_inference_telemetry (
   prefill_tokens INTEGER,
   prefill_ms REAL,
   decode_tokens INTEGER,
-  decode_ms REAL
+  decode_ms REAL,
+  vision_encode_ms REAL,
+  first_token_ms REAL
 );
 CREATE INDEX IF NOT EXISTS idx_agent_inference_telemetry_run ON agent_inference_telemetry(run_id);
 
@@ -736,6 +738,8 @@ export class AgentTaskStore {
       this.database.exec('BEGIN IMMEDIATE;');
       this.database.exec(MIGRATION);
       ensureColumn(this.database, 'agent_inference_telemetry', 'engine_wait_ms', 'REAL');
+      ensureColumn(this.database, 'agent_inference_telemetry', 'vision_encode_ms', 'REAL');
+      ensureColumn(this.database, 'agent_inference_telemetry', 'first_token_ms', 'REAL');
       ensureColumn(this.database, 'agent_steering', 'idempotency_key', 'TEXT');
       ensureColumn(this.database, 'agent_steering', 'request_digest', 'TEXT');
       ensureColumn(this.database, 'agent_steering', 'sent_at', 'TEXT');
@@ -3266,8 +3270,8 @@ export class AgentTaskStore {
       .prepare(
         `INSERT INTO agent_inference_telemetry(
       request_id,run_id,started_at,finished_at,duration_ms,outcome,input_tokens,output_tokens,
-      cached_input_tokens,prefill_tokens,prefill_ms,decode_tokens,decode_ms,engine_wait_ms
-    ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+      cached_input_tokens,prefill_tokens,prefill_ms,decode_tokens,decode_ms,engine_wait_ms,vision_encode_ms,first_token_ms
+    ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
       )
       .run(
         sample.requestId,
@@ -3283,7 +3287,9 @@ export class AgentTaskStore {
         sample.prefill?.durationMs ?? null,
         sample.decode?.tokens ?? null,
         sample.decode?.durationMs ?? null,
-        sample.engineWaitMs ?? null
+        sample.engineWaitMs ?? null,
+        sample.visionEncodeMs ?? null,
+        sample.firstTokenMs ?? null
       );
     return true;
   }
@@ -3306,7 +3312,16 @@ export class AgentTaskStore {
       END) AS prefill_tokens, SUM(prefill_ms) AS prefill_ms,
       COUNT(prefill_ms) AS prefill_samples,
       SUM(decode_tokens) AS decode_tokens, SUM(decode_ms) AS decode_ms,
-      COUNT(decode_ms) AS decode_samples
+      COUNT(decode_ms) AS decode_samples,
+      SUM(CASE WHEN prefill_ms > vision_encode_ms THEN
+        CASE WHEN prefill_tokens = input_tokens AND cached_input_tokens BETWEEN 1 AND input_tokens
+          THEN prefill_tokens - cached_input_tokens ELSE prefill_tokens END END) AS clean_tokens,
+      SUM(CASE WHEN prefill_ms > vision_encode_ms THEN prefill_ms - vision_encode_ms END) AS clean_ms,
+      COUNT(CASE WHEN prefill_ms > vision_encode_ms THEN 1 END) AS clean_samples,
+      SUM(vision_encode_ms) AS image_ms,
+      COUNT(vision_encode_ms) AS image_samples,
+      AVG(first_token_ms) AS first_token_mean_ms,
+      COUNT(first_token_ms) AS first_token_samples
       FROM agent_inference_telemetry
       WHERE run_id IN (SELECT id FROM agent_runs WHERE id=? OR (task_id=? AND run_kind='implementation'))
     `
@@ -3317,7 +3332,7 @@ export class AgentTaskStore {
       outputTokens: row.output_tokens,
       cachedInputTokens: row.cached_input_tokens,
     };
-    const phase = (name: 'prefill' | 'decode') => {
+    const phase = (name: 'prefill' | 'decode' | 'clean') => {
       const tokens = row[`${name}_tokens`];
       const durationMs = row[`${name}_ms`];
       const samples = row[`${name}_samples`];
@@ -3335,6 +3350,13 @@ export class AgentTaskStore {
       usage: Object.values(usage).some((value) => value !== null) ? usage : null,
       prefill: phase('prefill'),
       decode: phase('decode'),
+      ...(row.clean_samples ? { prefillWithoutVision: phase('clean') } : {}),
+      ...(row.image_samples
+        ? { visionEncoding: { durationMs: row.image_ms, samples: row.image_samples } }
+        : {}),
+      ...(row.first_token_samples
+        ? { firstToken: { meanMs: row.first_token_mean_ms, samples: row.first_token_samples } }
+        : {}),
     });
   }
 

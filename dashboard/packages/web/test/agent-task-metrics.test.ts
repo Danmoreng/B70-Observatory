@@ -76,3 +76,25 @@ it('shows measured tool and GPU waits alongside runtime without a scope dropdown
   expect(w.text()).not.toContain('Input once');
   w.unmount();
 });
+
+it('prefers measured prefill and keeps the unsplit value identifiable on older runs', async () => {
+  const value = telemetry(1000);
+  const old = { tokens: 100, durationMs: 200, tokensPerSecond: 500, samples: 2 };
+  value.totals.prefill = old;
+  value.runs[0]!.totals.prefill = old;
+  value.totals.prefillWithoutVision = { ...old, durationMs: 100, tokensPerSecond: 1000 };
+  value.totals.visionEncoding = { durationMs: 100, samples: 2 };
+  value.totals.firstToken = { meanMs: 860, samples: 2 };
+  vi.mocked(fetchAgentTaskTelemetry).mockResolvedValue(value);
+  const w = mount(AgentTaskMetrics, {
+    props: { taskId, runId, runtime: '1:40', active: false, scope: 'task' },
+  });
+  await flushPromises();
+  expect(w.text()).toContain(translations.en['metrics.prefillClean']);
+  expect(w.text()).toContain('1,000.0');
+  expect(w.text()).toContain('0.10');
+  expect(w.text()).toContain('0.86');
+  await w.setProps({ scope: 'run' });
+  expect(w.text()).toContain(translations.en['metrics.prefillLegacy']);
+  w.unmount();
+});

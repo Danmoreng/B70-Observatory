@@ -113,6 +113,12 @@ export function createInferenceRelay(options: InferenceRelayOptions): InferenceR
               usage: completed ? (observed?.usage ?? null) : null,
               prefill: completed ? (observed?.prefill ?? null) : null,
               decode: completed ? (observed?.decode ?? null) : null,
+              ...(completed && observed?.visionEncodeMs !== undefined
+                ? { visionEncodeMs: observed.visionEncodeMs }
+                : {}),
+              ...(completed && observed?.firstTokenMs !== undefined
+                ? { firstTokenMs: observed.firstTokenMs }
+                : {}),
             });
           } catch {
             // Telemetry persistence is observational and must never interrupt
@@ -143,7 +149,8 @@ export function createInferenceRelay(options: InferenceRelayOptions): InferenceR
             if (gatewayId.supplied) requestId = gatewayId.id;
             outgoing.writeHead(response.statusCode ?? 502, safeResponseHeaders(response.headers));
             const observer = createInferenceTelemetryObserver(
-              String(response.headers['content-type'] ?? '')
+              String(response.headers['content-type'] ?? ''),
+              started
             );
             let responseBytes = 0;
             response.on('data', (chunk: Buffer) => {

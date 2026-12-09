@@ -31,6 +31,12 @@ export function createInferenceFetch(
           usage: completed ? (observed?.usage ?? null) : null,
           prefill: completed ? (observed?.prefill ?? null) : null,
           decode: completed ? (observed?.decode ?? null) : null,
+          ...(completed && observed?.visionEncodeMs !== undefined
+            ? { visionEncodeMs: observed.visionEncodeMs }
+            : {}),
+          ...(completed && observed?.firstTokenMs !== undefined
+            ? { firstTokenMs: observed.firstTokenMs }
+            : {}),
         });
       } catch {
         // An observational failure must not alter the model response.
@@ -49,7 +55,10 @@ export function createInferenceFetch(
         report(false);
         return response;
       }
-      const observer = createInferenceTelemetryObserver(response.headers.get('content-type') ?? '');
+      const observer = createInferenceTelemetryObserver(
+        response.headers.get('content-type') ?? '',
+        start
+      );
       const reader = response.body.getReader();
       const body = new ReadableStream<Uint8Array>({
         async pull(controller) {

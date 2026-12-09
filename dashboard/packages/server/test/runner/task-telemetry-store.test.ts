@@ -186,3 +186,30 @@ describe('durable per-run inference telemetry', () => {
     expect(columns).not.toContain('payload_json');
   });
 });
+
+it('keeps unsplit historical prefill out of the clean rate and averages measured first tokens', () => {
+  const db = store();
+  const run = db.acceptRun({ task: 'Vision clocks' }, options);
+  db.recordInferenceTelemetry(run.runId, sample());
+  db.recordInferenceTelemetry(
+    run.runId,
+    sample({
+      usage: { inputTokens: 1000, outputTokens: 11, cachedInputTokens: 800 },
+      prefill: { tokens: 1000, durationMs: 300 },
+      visionEncodeMs: 200,
+      firstTokenMs: 400,
+      engineWaitMs: 100,
+    })
+  );
+  db.recordInferenceTelemetry(run.runId, sample({ visionEncodeMs: 0, firstTokenMs: 200 }));
+  const totals = db.getRunTelemetry(run.runId).totals;
+  expect(totals.prefillWithoutVision).toEqual({
+    tokens: 300,
+    durationMs: 200,
+    samples: 2,
+    tokensPerSecond: 1500,
+  });
+  expect(totals.visionEncoding).toEqual({ durationMs: 200, samples: 2 });
+  expect(totals.firstToken).toEqual({ meanMs: 300, samples: 2 });
+  expect(totals.prefill).toMatchObject({ tokens: 400, durationMs: 500, samples: 3 });
+});
