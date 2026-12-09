@@ -1472,7 +1472,7 @@ export class IsolatedAgentService implements AgentController {
     };
     this.relay.register(token, onTelemetry);
     const durableModels = useDurable
-      ? await createLocalModels(this.config, onTelemetry, workspaceChat)
+      ? await createLocalModels(this.config, onTelemetry)
       : undefined;
     const chatVision =
       workspaceChat &&

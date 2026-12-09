@@ -1,6 +1,7 @@
 import {
   createAssistantMessageEventStream,
   type AssistantMessageEventStream,
+  type AssistantMessageEvent,
   isRetryableAssistantError,
   type AssistantMessage,
   type StreamOptions,
@@ -41,7 +42,9 @@ export function createEngineRecovery(model: Model<string>) {
   });
   const failures = new Map<string, { until: number; error: AssistantMessage }>();
   return function recover<T extends StreamOptions>(
-    start: (options: T) => AssistantMessageEventStream,
+    start: (
+      options: T
+    ) => AsyncIterable<AssistantMessageEvent> | Promise<AsyncIterable<AssistantMessageEvent>>,
     options: T
   ): AssistantMessageEventStream {
     const key = options.sessionId ?? 'default';
@@ -77,7 +80,7 @@ export function createEngineRecovery(model: Model<string>) {
     void (async () => {
       let finished = false;
       try {
-        for await (const event of start({ ...options, signal })) {
+        for await (const event of await start({ ...options, signal })) {
           // A real generated delta proves recovery. Headers/start alone do not:
           // a healthy answer must not be cut off when the old outage budget ends.
           if (

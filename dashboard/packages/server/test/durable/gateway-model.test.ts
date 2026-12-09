@@ -3,16 +3,18 @@ import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it, vi } from 'vitest';
+import sharp from 'sharp';
 import { newTempDb } from '../helpers.js';
 import { buildApp } from '../../src/app.js';
 import { loadServerConfig } from '../../src/config.js';
 import { RequestRepository } from '../../src/db/index.js';
-import { createLocalModels, withRecentChatImages } from '../../src/durable/model.js';
+import { createLocalModels } from '../../src/durable/model.js';
+import { createModelImageProjection } from '../../src/durable/model-images.js';
 import type { RunnerConfig } from '../../src/runner/config.js';
 import { createInferenceRelay } from '../../src/runner/inference-relay.js';
 import { request } from 'node:http';
 
-it('preserves the latest generated pixels and text when a persistent chat exceeds the vision window', () => {
+it('preserves the latest generated pixels and text when the transcript exceeds the vision window', async () => {
   const messages = Array.from({ length: 34 }, (_, index) => ({
     role: 'toolResult' as const,
     toolCallId: String(index),
@@ -24,12 +26,56 @@ it('preserves the latest generated pixels and text when a persistent chat exceed
     isError: false,
     timestamp: index,
   }));
-  const result = withRecentChatImages({ messages });
+  const result = await createModelImageProjection(false)({ messages });
   expect(result.messages).toHaveLength(34);
   expect(result.messages[0]?.content).toEqual([{ type: 'text', text: 'Image 0' }]);
   expect(result.messages[1]?.content).toEqual([{ type: 'text', text: 'Image 1' }]);
   expect(result.messages[33]?.content[1]).toMatchObject({ type: 'image', data: '33' });
   expect(messages[0]?.content).toHaveLength(2);
+});
+
+it('bounds image bytes after encoding and reuses a byte-identical screenshot across requests', async () => {
+  const width = 300;
+  const height = 200;
+  const pixels = Buffer.alloc(width * height * 3);
+  for (let index = 0; index < pixels.length; index++)
+    pixels[index] = (index * 97 + Math.floor(index / 9) * 13) & 255;
+  const png = await sharp(pixels, { raw: { width, height, channels: 3 } })
+    .png({ compressionLevel: 0 })
+    .toBuffer();
+  const screenshot = {
+    type: 'image' as const,
+    mimeType: 'image/png',
+    data: png.toString('base64'),
+  };
+  const largeImage = { ...screenshot, data: 'A'.repeat(4 * 1024 * 1024) };
+  const old = { role: 'user' as const, timestamp: 0, content: [largeImage] };
+  const recent = { role: 'user' as const, timestamp: 1, content: [largeImage] };
+  const observation = {
+    role: 'toolResult' as const,
+    timestamp: 2,
+    toolName: 'browser_screenshot',
+    toolCallId: 'snapshot',
+    isError: false,
+    content: [screenshot],
+  };
+  const project = createModelImageProjection(true);
+  const messages = [old, recent, observation];
+  const first = await project({ messages });
+  const next = await project({ messages: [...messages, { ...old, content: 'Continue' }] });
+  expect(first.messages[0]?.content).toEqual([
+    { type: 'text', text: '[Earlier image omitted from model context]' },
+  ]);
+  expect(first.messages[1]).toBe(recent);
+  expect(first.messages[2]).toEqual(next.messages[2]);
+  const image = (first.messages[2] as typeof observation).content[0]!;
+  expect(image.mimeType).toBe('image/jpeg');
+  expect(image.data.length).toBeLessThan(screenshot.data.length);
+  expect(await sharp(Buffer.from(image.data, 'base64')).metadata()).toMatchObject({
+    width,
+    height,
+  });
+  expect(observation.content).toEqual([screenshot]);
 });
 
 it('routes Durable and RPC through the real gateway with matching central and per-run request IDs', async () => {

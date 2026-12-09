@@ -4,6 +4,18 @@ import { GatewayError } from './errors.js';
 
 const webpPrefix = 'data:image/webp;base64,';
 
+export async function xeServeWebpToJpeg(data: string): Promise<string> {
+  const webp = Buffer.from(data, 'base64');
+  if (webp.toString('ascii', 0, 4) !== 'RIFF' || webp.toString('ascii', 8, 12) !== 'WEBP')
+    throw new Error('Invalid WebP signature');
+  const jpeg = await sharp(webp, { limitInputPixels: 16 * 1024 * 1024 })
+    .rotate()
+    .flatten({ background: '#ffffff' })
+    .jpeg({ quality: 90 })
+    .toBuffer();
+  return jpeg.toString('base64');
+}
+
 function record(value: unknown): Record<string, unknown> | undefined {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -26,15 +38,8 @@ export async function normalizeXeServeImages(body: Record<string, unknown>): Pro
       let jpeg = converted.get(url);
       if (!jpeg) {
         try {
-          const webp = Buffer.from(url.slice(webpPrefix.length), 'base64');
-          if (webp.toString('ascii', 0, 4) !== 'RIFF' || webp.toString('ascii', 8, 12) !== 'WEBP')
-            throw new Error('Invalid WebP signature');
-          const data = await sharp(webp, { limitInputPixels: 16 * 1024 * 1024 })
-            .rotate()
-            .flatten({ background: '#ffffff' })
-            .jpeg({ quality: 90 })
-            .toBuffer();
-          jpeg = 'data:image/jpeg;base64,' + data.toString('base64');
+          jpeg =
+            'data:image/jpeg;base64,' + (await xeServeWebpToJpeg(url.slice(webpPrefix.length)));
           converted.set(url, jpeg);
         } catch {
           throw new GatewayError(
