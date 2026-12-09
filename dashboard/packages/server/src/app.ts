@@ -150,8 +150,6 @@ function requestPath(url: string): string {
  */
 const SSE_MAX_INFLIGHT_BYTES = 128 * 1024;
 
-import { CHAT_HTML_CSP } from './agent/chat-html.js';
-
 const SECURITY_HEADERS = {
   'x-content-type-options': 'nosniff',
   'x-frame-options': 'DENY',
@@ -185,13 +183,15 @@ export function buildApp(options: AppOptions): FastifyInstance {
   });
 
   app.addHook('onSend', (request, reply, payload, done) => {
-    for (const [name, value] of Object.entries(SECURITY_HEADERS)) reply.header(name, value);
-    if (
+    const preview =
       request.routeOptions.url === '/api/agent/chats/:taskId/html/:previewId' &&
       reply.statusCode === 200 &&
-      String(reply.getHeader('content-type')).startsWith('text/html;')
-    ) {
-      reply.header('content-security-policy', CHAT_HTML_CSP);
+      String(reply.getHeader('content-type')).startsWith('text/html;') &&
+      typeof reply.getHeader('content-security-policy') === 'string';
+    for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
+      if (!preview || name !== 'content-security-policy') reply.header(name, value);
+    }
+    if (preview) {
       reply.header('x-frame-options', 'SAMEORIGIN');
       reply.header('permissions-policy', 'camera=(), microphone=(), geolocation=()');
     }

@@ -162,6 +162,10 @@ function atBottom() {
   return el === undefined || el.scrollHeight - el.scrollTop - el.clientHeight < 72;
 }
 
+function followPreviewResize() {
+  if (followingLatest) void scrollToEnd();
+}
+
 function updateFollowing() {
   followingLatest = atBottom();
 }
@@ -538,6 +542,7 @@ onUnmounted(() => {
           <ChatReplyBlocks
             v-if="message.taskCards?.length || message.htmlPreviews?.length"
             :message="message"
+            @resize="followPreviewResize"
           />
         </template>
         <div v-if="streamingText" class="chat-message chat-assistant">

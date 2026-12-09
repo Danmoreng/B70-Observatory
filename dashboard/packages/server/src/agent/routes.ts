@@ -191,14 +191,16 @@ export function registerAgentRoutes(app: FastifyInstance, agent?: AgentControlle
           .code(400)
           .send({ error: { code: 'bad_request', message: 'Invalid chat or preview.' } });
       if (!agent?.getChatHtml)
-        return reply
-          .code(503)
-          .send({
-            error: { code: 'service_unavailable', message: 'Chat preview is unavailable.' },
-          });
+        return reply.code(503).send({
+          error: { code: 'service_unavailable', message: 'Chat preview is unavailable.' },
+        });
       try {
         const { html } = await agent.getChatHtml(taskId, previewId);
-        return reply.type('text/html; charset=utf-8').send(renderChatHtml(html));
+        const preview = renderChatHtml(html);
+        return reply
+          .header('content-security-policy', preview.csp)
+          .type('text/html; charset=utf-8')
+          .send(preview.html);
       } catch (error) {
         sendControlError(reply, error);
       }

@@ -164,7 +164,7 @@ describe('LAN browser authentication', () => {
     expect(events.statusCode).toBe(401);
   });
 
-  it('frames only authenticated HTML previews and disallows navigation, scripts and external resources', async () => {
+  it('frames only authenticated HTML previews and disallows navigation, author scripts and external resources', async () => {
     const id = '11111111-1111-4111-8111-111111111111';
     const unused = (): never => {
       throw new Error('not used by this test');
@@ -198,14 +198,19 @@ describe('LAN browser authentication', () => {
     const preview = await app.inject({ url, headers: { cookie: sessionCookie(login) } });
     expect(preview.statusCode).toBe(200);
     expect(preview.headers['x-frame-options']).toBe('SAMEORIGIN');
-    expect(preview.headers['content-security-policy']).toContain(
-      "sandbox; default-src 'none'; script-src 'none'"
-    );
+    const csp = String(preview.headers['content-security-policy']);
+    expect(csp).toContain("sandbox allow-scripts; default-src 'none';");
+    expect(csp).not.toContain('allow-same-origin');
+    const nonce = csp.match(/script-src 'nonce-([^']+)'/)?.[1];
+    expect(nonce).toBeTruthy();
+    expect(preview.body.match(/<script\b/g)).toHaveLength(1);
+    expect(preview.body).toContain(`<script nonce="${nonce}">`);
+    expect(preview.body).toContain('new ResizeObserver(measure)');
     expect(preview.headers['cache-control']).toBe('no-store');
     expect(preview.body).toContain('<style>.box{color:red}</style><h2 class="box">Demo</h2>');
     expect(preview.body).toContain('html,body{background:transparent}');
     expect(preview.body).toContain('body{margin:0;padding:0;');
-    expect(preview.body).not.toMatch(/onclick|example\.test|<script|documents?\.write/);
+    expect(preview.body).not.toMatch(/onclick|example\.test|documents?\.write/);
   });
 
   it('serves newly hashed frontend assets without restarting the server', async () => {

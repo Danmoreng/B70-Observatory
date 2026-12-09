@@ -5,9 +5,9 @@ import AppIcon from './AppIcon.vue';
 
 defineProps<{ message: ChatTranscriptPage['items'][number] }>();
 
-function previewUrl(chatId: string, previewId: string) {
-  return `/api/agent/chats/${encodeURIComponent(chatId)}/html/${encodeURIComponent(previewId)}`;
-}
+import ChatHtmlPreview from './ChatHtmlPreview.vue';
+
+const emit = defineEmits<{ resize: [] }>();
 </script>
 
 <template>
@@ -24,17 +24,13 @@ function previewUrl(chatId: string, previewId: string) {
         </a>
       </li>
     </ul>
-    <iframe
+    <ChatHtmlPreview
       v-for="preview in message.htmlPreviews"
       :key="preview.id"
-      class="html-preview"
-      :src="previewUrl(message.taskId, preview.id)"
-      :title="preview.title"
-      :height="preview.height"
-      sandbox=""
-      referrerpolicy="no-referrer"
-      loading="lazy"
-    ></iframe>
+      :chat-id="message.taskId"
+      :preview="preview"
+      @resize="emit('resize')"
+    />
   </div>
 </template>
 
@@ -81,14 +77,5 @@ function previewUrl(chatId: string, previewId: string) {
 .task-card small {
   color: var(--dim);
   font-size: 12px;
-}
-.html-preview {
-  display: block;
-  width: 100%;
-  min-width: 0;
-  max-width: 100%;
-  border: 0;
-  background: transparent;
-  color-scheme: dark;
 }
 </style>
