@@ -8,6 +8,8 @@ import {
   type AgentRunDurationMinutes,
   type AgentTaskPurpose,
   ChatTranscriptPageSchema,
+  ChatHtmlPreviewSchema,
+  ChatHtmlSourceSchema,
   type ChatTranscriptPage,
   StartAgentRunRequestSchema,
   AgentRunSnapshotSchema,
@@ -345,6 +347,16 @@ CREATE TABLE IF NOT EXISTS agent_messages (
 );
 CREATE INDEX IF NOT EXISTS idx_agent_messages_task_created ON agent_messages(task_id, created_at, id);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_messages_run_role ON agent_messages(run_id, role);
+
+CREATE TABLE IF NOT EXISTS agent_chat_html (
+  id TEXT PRIMARY KEY,
+  run_id TEXT NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE,
+  digest TEXT NOT NULL,
+  title TEXT NOT NULL,
+  height INTEGER NOT NULL,
+  html TEXT NOT NULL,
+  UNIQUE(run_id,digest)
+);
 
 CREATE TABLE IF NOT EXISTS agent_dispatches (
   id TEXT PRIMARY KEY,
@@ -759,6 +771,9 @@ export class AgentTaskStore {
       ensureColumn(this.database, 'agent_tasks', 'project_id', 'TEXT');
       ensureColumn(this.database, 'agent_tasks', 'purpose', "TEXT NOT NULL DEFAULT 'task'");
       ensureColumn(this.database, 'agent_queue', 'origin_run_id', 'TEXT');
+      this.database.exec(
+        'CREATE INDEX IF NOT EXISTS idx_agent_queue_origin_run ON agent_queue(origin_run_id)'
+      );
       this.database.exec(`
         CREATE UNIQUE INDEX IF NOT EXISTS idx_workspace_chat
           ON agent_tasks(project_id)
@@ -3186,6 +3201,45 @@ export class AgentTaskStore {
     }[];
   }
 
+  saveChatHtml(taskId: string, runId: string, title: string, height: number, html: string) {
+    const source = ChatHtmlSourceSchema.parse({ id: randomUUID(), title, height, html });
+    if (
+      !this.isChat(taskId) ||
+      !this.database.prepare('SELECT 1 FROM agent_runs WHERE id=? AND task_id=?').get(runId, taskId)
+    )
+      throw new TaskStoreError('not_found', 'Chat run not found.');
+    const digest = createHash('sha256')
+      .update(JSON.stringify([title, height, html]))
+      .digest('hex');
+    const previous = this.database
+      .prepare('SELECT id,title,height FROM agent_chat_html WHERE run_id=? AND digest=?')
+      .get(runId, digest);
+    if (previous) return ChatHtmlPreviewSchema.parse(previous);
+    const count = this.database
+      .prepare('SELECT COUNT(*) AS count FROM agent_chat_html WHERE run_id=?')
+      .get(runId) as { count: number };
+    if (count.count >= 4)
+      throw new TaskStoreError('conflict', 'A chat reply can contain at most four HTML previews.');
+    this.database
+      .prepare(
+        'INSERT INTO agent_chat_html(id,run_id,digest,title,height,html) VALUES(?,?,?,?,?,?)'
+      )
+      .run(source.id, runId, digest, title, height, html);
+    return ChatHtmlPreviewSchema.parse({ id: source.id, title, height });
+  }
+
+  getChatHtml(taskId: string, previewId: string) {
+    if (!this.isChat(taskId)) throw new TaskStoreError('not_found', 'Chat not found.');
+    const row = this.database
+      .prepare(
+        `SELECT h.id,h.title,h.height,h.html FROM agent_chat_html h
+       JOIN agent_runs r ON r.id=h.run_id WHERE h.id=? AND r.task_id=?`
+      )
+      .get(previewId, taskId);
+    if (!row) throw new TaskStoreError('not_found', 'Chat preview not found.');
+    return ChatHtmlSourceSchema.parse(row);
+  }
+
   chatTranscript(taskId: string, before?: string) {
     if (!this.isChat(taskId)) throw new TaskStoreError('not_found', 'Chat not found.');
     const pageSize = 40;
@@ -3214,6 +3268,17 @@ export class AgentTaskStore {
         )
         ORDER BY created_at,i.rowid LIMIT 16
     `);
+    const hasReply = this.database.prepare(
+      "SELECT 1 FROM agent_messages WHERE run_id=? AND role='assistant'"
+    );
+    const cardsForRun = this.database.prepare(`
+      SELECT t.id,t.title FROM agent_queue q
+      JOIN agent_runs r ON r.id=q.run_id JOIN agent_tasks t ON t.id=r.task_id
+      WHERE q.origin_run_id=? AND q.origin_task_id=? GROUP BY t.id ORDER BY MIN(q.ordinal) LIMIT 8
+    `);
+    const previewsForRun = this.database.prepare(
+      'SELECT id,title,height FROM agent_chat_html WHERE run_id=? ORDER BY rowid LIMIT 4'
+    );
     const items: ChatTranscriptPage['items'] = [];
     let bytes = 0;
     for (const row of rows.slice(0, pageSize)) {
@@ -3225,8 +3290,19 @@ export class AgentTaskStore {
         : [];
       const inputImages = runId ? this.taskInputImageMetadata(taskId, runId) : [];
       const files = runId ? this.inputFileReferences(runId) : [];
+      // Attach to the saved reply, falling back to the user turn even if the
+      // run was stopped before the reply. The anchor is independent of paging.
+      const showBlocks = row.role === 'assistant' || !hasReply.get(row.runId);
+      const taskCards = showBlocks
+        ? (cardsForRun.all(row.runId, taskId) as { id: string; title: string }[])
+        : [];
+      const htmlPreviews = showBlocks
+        ? previewsForRun.all(row.runId).map((preview) => ChatHtmlPreviewSchema.parse(preview))
+        : [];
       const item = {
         ...row,
+        ...(taskCards.length ? { taskCards } : {}),
+        ...(htmlPreviews.length ? { htmlPreviews } : {}),
         ...(images.length ? { images } : {}),
         ...(inputImages.length ? { inputImages } : {}),
         ...(files.length ? { files } : {}),
@@ -3235,20 +3311,9 @@ export class AgentTaskStore {
       if (bytes > 4 * 1024 * 1024) break;
       items.push(item);
     }
-    const createdTasks =
-      before !== undefined
-        ? []
-        : this.database
-            .prepare(
-              `SELECT t.id,t.title FROM agent_queue q
-                 JOIN agent_runs r ON r.id=q.run_id JOIN agent_tasks t ON t.id=r.task_id
-                WHERE q.origin_task_id=? ORDER BY t.created_at DESC,t.id LIMIT 30`
-            )
-            .all(taskId);
     return ChatTranscriptPageSchema.parse({
       items: items.reverse(),
       hasMore: rows.length > items.length,
-      createdTasks,
     });
   }
 

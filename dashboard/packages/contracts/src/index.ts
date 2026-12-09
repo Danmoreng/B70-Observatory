@@ -909,6 +909,18 @@ export const DurableTaskMessageSchema = z
   .strict();
 export type DurableTaskMessage = z.infer<typeof DurableTaskMessageSchema>;
 
+export const ChatHtmlPreviewSchema = z
+  .object({
+    id: z.string().uuid(),
+    title: z.string().min(1).max(100),
+    height: z.number().int().min(120).max(640),
+  })
+  .strict();
+export const ChatHtmlSourceSchema = ChatHtmlPreviewSchema.extend({
+  html: z.string().min(1).max(16_384),
+});
+export type ChatHtmlSource = z.infer<typeof ChatHtmlSourceSchema>;
+
 export const ChatTranscriptPageSchema = z
   .object({
     items: z
@@ -916,15 +928,16 @@ export const ChatTranscriptPageSchema = z
         DurableTaskMessageSchema.extend({
           images: z.array(AgentTimelineImageSchema).min(1).max(16).optional(),
           inputImages: z.array(AgentTimelineImageSchema).min(1).max(4).optional(),
+          taskCards: z
+            .array(z.object({ id: z.string().uuid(), title: z.string().max(160) }).strict())
+            .max(8)
+            .optional(),
+          htmlPreviews: z.array(ChatHtmlPreviewSchema).max(4).optional(),
           files: z.array(AgentFileAttachmentSchema).min(1).max(MAX_AGENT_FILES).optional(),
         })
       )
       .max(100),
     hasMore: z.boolean(),
-    createdTasks: z
-      .array(z.object({ id: z.string().uuid(), title: z.string().max(160) }).strict())
-      .max(30)
-      .default([]),
   })
   .strict();
 export type ChatTranscriptPage = z.infer<typeof ChatTranscriptPageSchema>;

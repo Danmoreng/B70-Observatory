@@ -79,6 +79,24 @@ describe('durable agent task store', () => {
         }),
         at
       );
+    const preview = store.saveChatHtml(
+      first.taskId,
+      first.runId,
+      'Layout',
+      240,
+      '<h2>Preview</h2>'
+    );
+    expect(
+      store.saveChatHtml(first.taskId, first.runId, 'Layout', 240, '<h2>Preview</h2>')
+    ).toEqual(preview);
+    const child = store.acceptRun(
+      { task: 'In the old turn', name: 'Old task' },
+      { ...options, enqueue: true, originTaskId: first.taskId, originRunId: first.runId }
+    );
+    expect(store.chatTranscript(first.taskId).items[0]).toMatchObject({
+      htmlPreviews: [preview],
+      taskCards: [{ id: child.taskId, title: 'Old task' }],
+    });
     advance(first, options.now);
     saveReply(first, options.now);
     store.updateRunStatus(first.runId, 'completed', undefined, options.now, owner);
@@ -95,9 +113,9 @@ describe('durable agent task store', () => {
     store.close();
     store = new AgentTaskStore(path);
     stores.push(store);
-    expect(store.listTasks().items).toEqual([]);
+    expect(store.listTasks().items.map((item) => item.id)).toEqual([child.taskId]);
     expect(store.listTasks(false, 'chat').items.map((item) => item.id)).toEqual([first.taskId]);
-    expect(store.recentWork().tasks).toEqual([]);
+    expect(store.recentWork().tasks.map((item) => item.id)).toEqual([child.taskId]);
     const page = store.chatTranscript(first.taskId);
     expect(page.hasMore).toBe(true);
     expect(page.items.map((item) => item.text)).toEqual(
@@ -108,6 +126,14 @@ describe('durable agent task store', () => {
     expect(older.items.map((item) => item.text)).toEqual(['First message', 'First answer']);
     expect(older.items[0]).toMatchObject({ images: [generated], inputImages: [upload] });
     expect(older.items[1]?.images).toBeUndefined();
+    expect(page.items.every((item) => !item.taskCards && !item.htmlPreviews)).toBe(true);
+    expect(older.items[0]?.taskCards).toBeUndefined();
+    expect(older.items[0]?.htmlPreviews).toBeUndefined();
+    expect(older.items[1]).toMatchObject({
+      htmlPreviews: [preview],
+      taskCards: [{ id: child.taskId, title: 'Old task' }],
+    });
+    expect(store.getChatHtml(first.taskId, preview.id).html).toBe('<h2>Preview</h2>');
     expect(store.getRunImage(first.runId, generated.id).data).toEqual(pngBuffer(20, 16));
     expect(store.getChatGeneratedImage(first.taskId).id).toBe(generated.id);
     expect(store.getChatGeneratedImage(first.taskId, 1, generated.id).id).toBe(generated.id);
@@ -116,6 +142,10 @@ describe('durable agent task store', () => {
       { task: 'Different conversation', purpose: 'chat' },
       options
     );
+    expect(() => store.getChatHtml(anotherChat.taskId, preview.id)).toThrow('not found');
+    expect(() =>
+      store.saveChatHtml(anotherChat.taskId, first.runId, 'Invalid', 240, '<p>Test</p>')
+    ).toThrow('not found');
     expect(() => store.getChatGeneratedImage(anotherChat.taskId, 1, generated.id)).toThrow(
       'not found'
     );
@@ -130,7 +160,7 @@ describe('durable agent task store', () => {
     );
     expect(store.listTasks().items.map((item) => item.id)).toEqual([child.taskId]);
     expect(store.isAgentCreatedTask(child.taskId)).toBe(true);
-    expect(store.chatTranscript(chat.taskId).createdTasks).toEqual([
+    expect(store.chatTranscript(chat.taskId).items[0]?.taskCards).toEqual([
       { id: child.taskId, title: 'Documentation review' },
     ]);
     expect(() => store.chatTranscript(child.taskId)).toThrow('Chat not found.');

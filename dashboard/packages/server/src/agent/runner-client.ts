@@ -22,6 +22,7 @@ import {
   RecentWorkSchema,
   DurableTaskListSchema,
   ChatTranscriptPageSchema,
+  ChatHtmlSourceSchema,
   DurableTracePageSchema,
   RegenerateTaskTitleResultSchema,
   SERVICE_NAME,
@@ -190,6 +191,15 @@ export class RunnerAgentClient implements AgentController {
   async listTasks(purpose?: AgentTaskPurpose): Promise<DurableTaskList> {
     return DurableTaskListSchema.parse(
       await this.jsonRequest('GET', purpose === 'chat' ? '/v1/tasks?purpose=chat' : '/v1/tasks')
+    );
+  }
+
+  async getChatHtml(taskId: string, previewId: string) {
+    return ChatHtmlSourceSchema.parse(
+      await this.jsonRequest(
+        'GET',
+        `/v1/chats/${encodeURIComponent(taskId)}/html/${encodeURIComponent(previewId)}`
+      )
     );
   }
 

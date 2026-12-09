@@ -31,6 +31,7 @@ import {
   type AgentStreamEvent,
 } from '@observatory/contracts';
 import type { FastifyInstance, FastifyReply } from 'fastify';
+import { renderChatHtml } from './chat-html.js';
 import { AgentControlError, type AgentController } from './manager.js';
 
 const SSE_HEADERS = {
@@ -180,6 +181,30 @@ export function registerAgentRoutes(app: FastifyInstance, agent?: AgentControlle
     }
   });
 
+  app.get<{ Params: { taskId: string; previewId: string } }>(
+    '/api/agent/chats/:taskId/html/:previewId',
+    async (request, reply) => {
+      reply.header('cache-control', 'no-store');
+      const { taskId, previewId } = request.params;
+      if (!UUID_PATTERN.test(taskId) || !UUID_PATTERN.test(previewId))
+        return reply
+          .code(400)
+          .send({ error: { code: 'bad_request', message: 'Invalid chat or preview.' } });
+      if (!agent?.getChatHtml)
+        return reply
+          .code(503)
+          .send({
+            error: { code: 'service_unavailable', message: 'Chat preview is unavailable.' },
+          });
+      try {
+        const { html } = await agent.getChatHtml(taskId, previewId);
+        return reply.type('text/html; charset=utf-8').send(renderChatHtml(html));
+      } catch (error) {
+        sendControlError(reply, error);
+      }
+    }
+  );
+
   app.get<{ Params: { taskId: string }; Querystring: { before?: string } }>(
     '/api/agent/chats/:taskId/messages',
     async (request, reply) => {
@@ -191,11 +216,9 @@ export function registerAgentRoutes(app: FastifyInstance, agent?: AgentControlle
           .code(400)
           .send({ error: { code: 'bad_request', message: 'Invalid chat or cursor.' } });
       if (!agent?.chatTranscript)
-        return reply
-          .code(503)
-          .send({
-            error: { code: 'service_unavailable', message: 'Chat history is unavailable.' },
-          });
+        return reply.code(503).send({
+          error: { code: 'service_unavailable', message: 'Chat history is unavailable.' },
+        });
       try {
         return await agent.chatTranscript(taskId, before);
       } catch (error) {

@@ -159,6 +159,10 @@ export interface AgentController {
   cancel?(input: CancelAgentRunRequest): Promise<AgentRunSnapshot>;
   recentWork?(): Promise<RecentWork>;
   listTasks?(purpose?: AgentTaskPurpose): Promise<DurableTaskList>;
+  getChatHtml?(
+    taskId: string,
+    previewId: string
+  ): Promise<import('@observatory/contracts').ChatHtmlSource>;
   chatTranscript?(taskId: string, before?: string): Promise<ChatTranscriptPage>;
   getTask?(taskId: string): Promise<DurableTaskDetail>;
   getTaskChangeImage?(taskId: string, runId: string, path: string): Promise<AgentRunImagePayload>;

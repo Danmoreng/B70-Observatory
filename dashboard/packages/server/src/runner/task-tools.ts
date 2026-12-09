@@ -164,6 +164,28 @@ export function workspaceChatTools(binding: {
   const { tasks, memory } = binding;
   return [
     defineTool({
+      name: 'render_html',
+      description:
+        'Render a self-contained HTML and CSS preview directly in this chat. Use for mockups, diagrams, tables, or reports when useful. Write a responsive HTML fragment with optional style tags; no JavaScript, forms, navigation, or external assets. The preview is isolated and persists in the current turn. Keep a short plain-text explanation in the reply.',
+      parameters: obj({
+        title: str({ minLength: 1, maxLength: 100 }),
+        html: str({ minLength: 1, maxLength: 16384 }),
+        height: opt(int({ minimum: 120, maximum: 640 })),
+      }),
+      replay: 'safe',
+      executionMode: 'sequential',
+      async execute({ title, html, height = 300 }) {
+        const preview = tasks.saveChatHtml(
+          binding.taskId,
+          binding.runId,
+          title.trim(),
+          height,
+          html.trim()
+        );
+        return toolData({ id: preview.id, renderedInChat: true });
+      },
+    }),
+    defineTool({
       name: 'list_projects',
       description:
         'Find registered projects across the Observatory. Search by name and use the exact project ID when delegating a task. Archived projects are marked.',

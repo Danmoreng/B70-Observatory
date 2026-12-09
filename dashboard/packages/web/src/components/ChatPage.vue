@@ -35,6 +35,7 @@ import AgentDictation from './agent/AgentDictation.vue';
 import AgentImageAttachments from './agent/AgentImageAttachments.vue';
 import AppIcon from './AppIcon.vue';
 import ChatImageProgress from './ChatImageProgress.vue';
+import ChatReplyBlocks from './ChatReplyBlocks.vue';
 import MarkdownText from './MarkdownText.vue';
 
 const sessions = shallowRef<DurableTaskSummary[]>([]);
@@ -42,7 +43,6 @@ const sessionsLoaded = ref(false);
 const detail = shallowRef<DurableTaskDetail>();
 const snapshot = shallowRef<AgentRunSnapshot>();
 const messages = shallowRef<ChatTranscriptPage['items']>([]);
-const createdTasks = shallowRef<ChatTranscriptPage['createdTasks']>([]);
 const hasOlder = ref(false);
 const loadingOlder = ref(false);
 const loading = ref(true);
@@ -199,7 +199,6 @@ function refreshConversation(): Promise<void> {
         snapshot.value = incoming;
       const recentIds = new Set(page.items.map((item) => item.id));
       messages.value = [...messages.value.filter((item) => !recentIds.has(item.id)), ...page.items];
-      createdTasks.value = page.createdTasks;
       if (!olderLoaded) hasOlder.value = page.hasMore;
       if (follow) void scrollToEnd();
     } catch (cause) {
@@ -248,7 +247,6 @@ watch(
     detail.value = undefined;
     snapshot.value = undefined;
     messages.value = [];
-    createdTasks.value = [];
     olderLoaded = false;
     followingLatest = true;
     hasOlder.value = false;
@@ -537,6 +535,10 @@ onUnmounted(() => {
               />
             </a>
           </div>
+          <ChatReplyBlocks
+            v-if="message.taskCards?.length || message.htmlPreviews?.length"
+            :message="message"
+          />
         </template>
         <div v-if="streamingText" class="chat-message chat-assistant">
           <span class="sr-only">{{ t('chat.agent') }}</span>
@@ -554,14 +556,6 @@ onUnmounted(() => {
           {{ runStatusLabel(run.status, snapshot?.status) }}
           <span v-if="run.reason"> · {{ run.reason }}</span>
         </p>
-        <details v-if="createdTasks.length" class="chat-created">
-          <summary>{{ t('chat.createdTasks', { count: createdTasks.length }) }}</summary>
-          <ul>
-            <li v-for="created in createdTasks" :key="created.id">
-              <a :href="'#/agent/' + encodeURIComponent(created.id)">{{ created.title }}</a>
-            </li>
-          </ul>
-        </details>
       </div>
     </div>
     <form v-if="!archived" ref="composerElement" class="chat-composer" @submit.prevent="submit">
@@ -752,16 +746,9 @@ onUnmounted(() => {
 }
 .chat-progress,
 .chat-empty,
-.chat-created,
 .chat-older {
   color: var(--dim);
   font-size: 13px;
-}
-.chat-created {
-  margin-top: 20px;
-}
-.chat-created a {
-  color: var(--accent);
 }
 .chat-input-images {
   display: flex;

@@ -388,7 +388,9 @@ describe('task queue service', () => {
     expect(await execute({ ...input, projectId: second.id }, {} as never, {} as never)).not.toEqual(
       first
     );
-    expect(store.chatTranscript(taskId).createdTasks).toHaveLength(2);
+    expect(store.chatTranscript(taskId).items.flatMap((item) => item.taskCards ?? [])).toHaveLength(
+      2
+    );
     expect(
       store
         .listTasks()
@@ -455,7 +457,7 @@ describe('task queue service', () => {
     ).rejects.toThrow('Attachment not found in this chat');
     const result = await execute(delegation, {} as never, {} as never);
     expect(await execute(delegation, {} as never, {} as never)).toEqual(result);
-    const links = store.chatTranscript(taskId).createdTasks;
+    const links = store.chatTranscript(taskId).items.flatMap((item) => item.taskCards ?? []);
     expect(links).toHaveLength(1);
     const child = store.getTask(links[0]!.id).task;
     const references = store.taskInputFiles(child.id, child.latestRun.id);
@@ -480,7 +482,8 @@ describe('task queue service', () => {
     await execute(fromTask, {} as never, {} as never);
     const fromTaskChild = store
       .chatTranscript(taskId)
-      .createdTasks.find(({ id }) => id !== child.id)!;
+      .items.flatMap((item) => item.taskCards ?? [])
+      .find(({ id }) => id !== child.id)!;
     const copied = store.getTask(fromTaskChild.id).task;
     expect(store.taskInputFiles(copied.id, copied.latestRun.id)).toEqual([
       { name: 'other.txt', data: Uint8Array.from(notes) },
@@ -565,7 +568,7 @@ describe('task queue service', () => {
     const args = { taskId: sourceId, newProjectName: 'Photo site copy' };
     const result = await execute(args, {} as never, {} as never);
     expect(await execute(args, {} as never, {} as never)).toEqual(result);
-    const [created] = store.chatTranscript(taskId).createdTasks;
+    const [created] = store.chatTranscript(taskId).items.flatMap((item) => item.taskCards ?? []);
     const copy = store.getTask(created!.id).task;
     expect(copy.projectId).not.toBe(project.id);
     expect(store.getProject(copy.projectId).name).toBe('Photo site copy');
@@ -594,7 +597,10 @@ describe('task queue service', () => {
     expect(git('rev-parse', 'HEAD')).toBe(latest);
 
     await execute({ taskId: sourceId }, {} as never, {} as never);
-    const inPlace = store.chatTranscript(taskId).createdTasks.find(({ id }) => id !== copy.id)!;
+    const inPlace = store
+      .chatTranscript(taskId)
+      .items.flatMap((item) => item.taskCards ?? [])
+      .find(({ id }) => id !== copy.id)!;
     const inPlaceTask = store.getTask(inPlace.id).task;
     expect(inPlaceTask.projectId).toBe(project.id);
     expect(store.queuedRun(inPlaceTask.latestRun.id)?.accepted.baseRevision).toBe(baseline);

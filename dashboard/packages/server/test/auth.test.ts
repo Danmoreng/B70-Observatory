@@ -7,6 +7,7 @@ import { createPasswordHash, hashOpaqueToken } from '../src/auth/crypto.js';
 import { loadServerConfig } from '../src/config.js';
 import { AuthSessionRepository } from '../src/db/auth-sessions.js';
 import { newTempDb } from './helpers.js';
+import type { AgentController } from '../src/agent/manager.js';
 import type { EngineServiceController } from '../src/engine/service.js';
 
 const PASSWORD = 'a very local password';
@@ -18,7 +19,11 @@ afterEach(() => {
   while (cleanups.length > 0) cleanups.pop()?.();
 });
 
-async function setup(releaseHealthToken?: string, engineService?: EngineServiceController) {
+async function setup(
+  releaseHealthToken?: string,
+  engineService?: EngineServiceController,
+  agent?: AgentController
+) {
   const temp = newTempDb();
   const webRoot = mkdtempSync(join(tmpdir(), 'observatory-web-'));
   writeFileSync(join(webRoot, 'index.html'), '<!doctype html><title>Observatory test</title>');
@@ -47,6 +52,7 @@ async function setup(releaseHealthToken?: string, engineService?: EngineServiceC
     },
     webRoot,
     engineService,
+    agent,
   });
   cleanups.push(() => rmSync(webRoot, { recursive: true, force: true }));
   cleanups.push(() => temp.close());
@@ -156,6 +162,48 @@ describe('LAN browser authentication', () => {
     expect(health.json()).toMatchObject({ error: { code: 'unauthorized' } });
     const events = await app.inject({ method: 'GET', url: '/api/events' });
     expect(events.statusCode).toBe(401);
+  });
+
+  it('frames only authenticated HTML previews and disallows navigation, scripts and external resources', async () => {
+    const id = '11111111-1111-4111-8111-111111111111';
+    const unused = (): never => {
+      throw new Error('not used by this test');
+    };
+    const { app } = await setup(undefined, undefined, {
+      subscribe: () => () => {},
+      close: async () => {},
+      snapshot: unused,
+      start: unused,
+      steer: unused,
+      getChatHtml: async () => ({
+        id,
+        title: 'Preview',
+        height: 240,
+        html:
+          '<style>.box{color:red}</style><h2 class="box" onclick="alert(1)">Demo</h2>' +
+          '<meta http-equiv="refresh" content="0;url=https://example.test/"><script>document.write("oops")</script>' +
+          '<a href="https://example.test/">Link</a><img src="https://example.test/pixel">',
+      }),
+    });
+    const url = '/api/agent/chats/' + id + '/html/' + id;
+    const anonymous = await app.inject(url);
+    expect(anonymous.statusCode).toBe(401);
+    expect(anonymous.headers['x-frame-options']).toBe('DENY');
+    const login = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      headers: { origin: ORIGIN, host: 'localhost' },
+      payload: { password: PASSWORD },
+    });
+    const preview = await app.inject({ url, headers: { cookie: sessionCookie(login) } });
+    expect(preview.statusCode).toBe(200);
+    expect(preview.headers['x-frame-options']).toBe('SAMEORIGIN');
+    expect(preview.headers['content-security-policy']).toContain(
+      "sandbox; default-src 'none'; script-src 'none'"
+    );
+    expect(preview.headers['cache-control']).toBe('no-store');
+    expect(preview.body).toContain('<style>.box{color:red}</style><h2 class="box">Demo</h2>');
+    expect(preview.body).not.toMatch(/onclick|example\.test|<script|documents?\.write/);
   });
 
   it('serves newly hashed frontend assets without restarting the server', async () => {
