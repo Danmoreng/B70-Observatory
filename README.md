@@ -161,6 +161,29 @@ python3 scripts/install-text-recipes.py --qwen4 /path/to/checkpoint
 
 Select **Qwen4-35B-A3B · INT4 / MTP2** in Settings. It serves one request at a time with a 196,608-token context, INT4 experts on the B70 and the FP8 PLE tables in system memory. The native vision processor scales each image to at most 1,048,576 pixels. Pi receives images from task attachments and tool results through the same gateway as the other profiles.
 
+### Optional GPU handoff with XE Imagen
+
+For single-device Qwen4 served by xe-serve 0.15.0 (97d89f0), apply
+[`scripts/xe-serve-residency.patch`](scripts/xe-serve-residency.patch) to the matching
+source before building. Use the existing kernel pack, loopback port 8081 and at
+least two concurrent slots. Give the user service an
+`EnvironmentFile=%h/.config/b70-observatory/xe-residency.env` with a single
+`B70_RESIDENCY_KEY=` line followed by 64 random lowercase hex digits. Keep this
+file private (0600) and readable by the Observatory service account.
+
+The gateway probes `GET /v1/residency`. Authenticated local `POST /v1/unload`
+refuses concurrent requests and waits for GPU teardown. During image work,
+inference and readiness return 503. The listener, tokenizer and Responses
+history survive. KV and GPU caches are rebuilt on `POST /v1/load` after the
+image worker releases memory. Engines without this API use a service restart.
+
+Keep the image admission checks for the scheduler phase, other units and GPU
+locks. Replace just the inactive xe-serve check with
+[`scripts/xe-sleeping.sh`](scripts/xe-sleeping.sh). Run it again before worker
+launch and allow only the PID it prints in the render-node user list. An
+empty result permits no users. Abort on any error. The helper requires
+confirmed sleep, a stable service PID and at most 3 GiB of driver allocations.
+
 ### Qwen4 with xe-serve
 
 The optional **Qwen4-35B-A3B XeBit4 · xe-serve / MTP2** recipe uses a single Xe2 GPU and the published XeBit4 checkpoint, including the INT8 PLE table. The recipe can serve text with the original XeBit4 files. Its Vision configuration also takes image attachments and Pi tool screenshots. Studio restores the selected text recipe when returning to text.

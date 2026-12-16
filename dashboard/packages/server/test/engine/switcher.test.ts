@@ -121,3 +121,89 @@ it('rolls back a text recipe if the new service exposes the wrong model', async 
     ['start', 'b70-qwen38-vllm.service'],
   ]);
 });
+
+function xeFixture() {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-11-15T11:00:00+01:00'));
+  const commands: string[] = [];
+  const state = { resident: 'loaded', starting: false, imageBytes: 0, busy: false, legacy: false };
+  const engines = createGpuSwitch(
+    'http://127.0.0.1:8081',
+    'http://127.0.0.1:8147',
+    {
+      wait: async () => {},
+      residencyKey: async () => 'test',
+      run: async (args) => {
+        if (args[0] === 'show')
+          return args[1] === 'b70-qwen4-xe-serve.service' ? 'active' : 'inactive';
+        commands.push(args.join(' '));
+        return '';
+      },
+      fetch: async (url, options) => {
+        const { port, pathname } = new URL(String(url));
+        if (port === '8147') {
+          if (pathname === '/v1/unload') {
+            commands.push('release image');
+            state.imageBytes = 0;
+          }
+          return Response.json({
+            status: 'ok',
+            busy: false,
+            pending: 0,
+            loading: '',
+            resident_bytes: state.imageBytes,
+            sleeping: false,
+          });
+        }
+        if (pathname === '/metrics')
+          return new Response('xe_serve_num_requests_running 0\nxe_serve_num_requests_waiting 0\n');
+        if (pathname === '/health') return new Response('ok');
+        if (state.starting) {
+          state.starting = false;
+          throw new TypeError('fetch failed');
+        }
+        if (state.legacy) return new Response('', { status: 404 });
+        if (pathname !== '/v1/residency') {
+          expect(options?.method).toBe('POST');
+          expect(options?.headers).toEqual({ 'x-b70-residency': 'test' });
+          commands.push(pathname);
+          if (state.busy) return new Response('', { status: 409 });
+          state.resident = pathname === '/v1/load' ? 'loaded' : 'sleeping';
+        }
+        return Response.json({ state: state.resident, model: 'Qwen4-35B-A3B-XeBit4' });
+      },
+    },
+    () => 'b70-qwen4-xe-serve.service'
+  );
+  return { state, commands, engines };
+}
+it('keeps xe-serve running across successive images and reloads only after image release', async () => {
+  const { engines, state, commands } = xeFixture();
+  await engines.image();
+  state.imageBytes = 100;
+  await engines.image();
+  await engines.text();
+  await engines.text();
+  expect(commands).toEqual(['/v1/unload', 'release image', '/v1/load']);
+});
+it('does not stop xe-serve if a direct client races the unload', async () => {
+  const { engines, state, commands } = xeFixture();
+  state.busy = true;
+  await expect(engines.image()).rejects.toThrow('active requests');
+  expect(commands).toEqual(['/v1/unload']);
+});
+it('retains the service fallback for an older xe-serve', async () => {
+  const { engines, state, commands } = xeFixture();
+  state.legacy = true;
+  await engines.image();
+  await engines.text();
+  expect(commands).toEqual(['stop b70-qwen4-xe-serve.service', 'start b70-qwen4-xe-serve.service']);
+});
+
+it('waits for the xe-serve listener on a cold Observatory boot', async () => {
+  const { engines, state, commands } = xeFixture();
+  state.starting = true;
+  await engines.text();
+  expect(state.starting).toBe(false);
+  expect(commands).toEqual([]);
+});

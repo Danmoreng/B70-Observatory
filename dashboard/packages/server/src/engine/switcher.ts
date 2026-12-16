@@ -4,6 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { berlinMinutes } from '../durable/working-hours.js';
 import { TextEngineUnchanged } from './gpu-scheduler.js';
 import { QWEN4_XE_SERVE, type TextRecipe } from '@observatory/contracts';
+import { xeResidency, XeStarting } from './xe-residency.js';
 import { z } from 'zod';
 
 const snapshot = z.object({
@@ -26,6 +27,7 @@ const TEXT = 'b70-qwen38-vllm.service',
 interface SwitchIO {
   run: (args: string[]) => Promise<string>;
   fetch: typeof fetch;
+  residencyKey: () => Promise<string>;
   wait: (ms: number) => Promise<unknown>;
   now: () => number;
 }
@@ -57,6 +59,27 @@ export function createGpuSwitch(
   const fetcher = io.fetch ?? fetch,
     wait = io.wait ?? delay,
     now = io.now ?? Date.now;
+  const control = xeResidency(textOrigin, fetcher, io.residencyKey);
+  const textState = async () => {
+    if (selectedUnit() !== textUnits[QWEN4_XE_SERVE]) return undefined;
+    // Type=simple reports active before the HTTP listener binds on cold boot.
+    const deadline = now() + 120000;
+    while (now() < deadline && berlinMinutes() < 22 * 60 + 55) {
+      const state = (
+        await run(['show', selectedUnit(), '--property=ActiveState', '--value'])
+      ).trim();
+      if (state === 'inactive' || state === 'failed') return undefined;
+      if (state === 'active') {
+        try {
+          return await control('residency');
+        } catch (error) {
+          if (!(error instanceof XeStarting)) throw error;
+        }
+      } else if (state !== 'activating') throw new Error('xe-serve is changing state.');
+      await wait(1000);
+    }
+    throw new Error('xe-serve residency probe timed out.');
+  };
   const get = async (origin: string, route: string) => {
     const response = await fetcher(new URL(route, origin), {
       redirect: 'error',
@@ -237,9 +260,13 @@ export function createGpuSwitch(
         await assertOwnership();
         // The gateway has drained all of its streams. Also verify the engine's
         // own counters before stopping it; direct/bypassing callers block swap.
-        await assertTextIdle();
-        textStopRequested = true;
-        await command('stop', selectedUnit());
+        const current = await textState();
+        if (current !== 'sleeping') {
+          await assertTextIdle(current === 'loaded');
+          textStopRequested = true;
+          if (current === 'loaded') await control('unload');
+          else await command('stop', selectedUnit());
+        }
         await ensureImage();
       } catch (error) {
         if (!textStopRequested)
@@ -255,7 +282,9 @@ export function createGpuSwitch(
       await releaseImage();
       if (berlinMinutes() >= 22 * 60 + 55)
         throw new Error('Daily shutdown: text engine was not restarted.');
-      await command('start', selectedUnit());
+      const current = await textState();
+      if (current === 'sleeping') await control('load');
+      else if (!current) await command('start', selectedUnit());
       await ready(textOrigin, '/health', 660);
     },
   };

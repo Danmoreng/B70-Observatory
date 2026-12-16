@@ -1,0 +1,388 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index f109a90..fac979d 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
+
+ ---
+
++## Unreleased
++
++- Optional loopback Qwen4 batched model residency control. GPU teardown waits for all resources to be destroyed and refuses active requests.
++
+ ## [0.15.0] - 2026-12-15
+
+ > **Native EXL3 on all seven engines (incl. DeepSeek-V4.1-Flash 748B/763B) + native DeepSeek DSML tool calling + Glimpse v1 drafter + `xe-serve launcher` Web UI + O11y-1 Flash + context compaction signals, new kernel pack required.** `v0.15.0` needs `xe-serve-kernels-v0.15.0.tar.gz`, SHA-256 `3a5bae0fa52f925b40afb34d8e6af26b38f257ddabcde42064ac0357b42819ee`: `93` required files (`31` required modules x `.spv` + `_bmg_g21.bin` + `_bmg_g31.bin`; the 32nd module `qwen3_verify_shared_kv` is optional, `96` files total in the pack). All `32` modules build with `0 B` spill on `bmg_g21` and `bmg_g31` and pass the load-time `spillMemSize == 0` gate. Upgrade steps: [`docs/AGENT-UPGRADE-v0.15.0.md`](docs/AGENT-UPGRADE-v0.15.0.md). XeBit checkpoints keep working. Every figure below uses real model-card sampling unless it says `ndiff`; `VRAM-cap sim on B70` marks capped runs.
+diff --git a/src/http_server.cpp b/src/http_server.cpp
+index 8f03f4d..3ba8b2e 100644
+--- a/src/http_server.cpp
++++ b/src/http_server.cpp
+@@ -2,6 +2,7 @@
+ // Copyright 2026 xe-serve contributors
+
+ #include "http_server.hpp"
++#include "model_residency.hpp"
+ #include "thinking_budget.hpp"
+ #include "qwen4_vision.hpp"
+ #include "anthropic_api.hpp"
+@@ -2290,7 +2291,7 @@ std::string build_capabilities_json(const HttpServerConfig& cfg, const Tokenizer
+ int run_openai_http_server(
+     const HttpServerConfig& cfg,
+     const Tokenizer& tok,
+-    GenerateFn generate_fn) {
++    GenerateFn initial_generate, ModelResidency* residency) {
+     check_default_thinking_budget(cfg, tok);
+     g_stop_server.store(0, std::memory_order_relaxed);
+     ::signal(SIGPIPE, SIG_IGN);
+@@ -2356,8 +2357,12 @@ int run_openai_http_server(
+     }
+
+     StructuredVocabCache structured_vocab_cache;
+-    auto metrics = std::make_shared<xe2::HttpMetricsRegistry>(cfg.prefix_cache_bytes, cfg.prefix_cache_refusals,
+-                                                              cfg.kv_pool_exhausted, cfg.queue_wait);
++    auto registry = [](const HttpServerConfig& model) {
++        return std::make_shared<xe2::HttpMetricsRegistry>(model.prefix_cache_bytes, model.prefix_cache_refusals,
++                                                          model.kv_pool_exhausted, model.queue_wait);
++    };
++    auto metrics = registry(cfg);
++    const auto& listener = cfg;
+     xe2::GpuRequestGate gpu_gate;
+     const auto& history_limits = cfg.response_history;
+     xe2::responses::ResponseHistory response_history(history_limits);
+@@ -2394,6 +2399,8 @@ int run_openai_http_server(
+             }
+         } guard{conn_mu, active_conns, last_activity};
+
++        std::shared_lock<std::shared_mutex> lease_model;
++        std::unique_lock<std::shared_mutex> change_model;
+         bool sse_started = false;
+         // Every backend failure goes through here first: the client may only see it as an event inside
+         // a 200 stream, so the server has to log and count it itself.
+@@ -2428,6 +2435,52 @@ int run_openai_http_server(
+
+             const bool is_health = is_health_path(req.path);
+             if (is_health) guard.touch = false;
++            if (residency) {
++                const bool change = req.method == "POST" && (req.path == "/v1/unload" || req.path == "/v1/load");
++                if (!is_health && !cfg.api_key.empty() && !request_authorized(req, cfg.api_key)) {
++                    send_http_unauthorized(cfd, cfg.cors_origin);
++                    return;
++                }
++                if (change) {
++                    auto key = req.headers.find("x-b70-residency");
++                    if (req.headers.count("origin") || key == req.headers.end() || key->second != residency->key) {
++                        send_http_error(cfd, 403, "Forbidden", "Local controller required", cfg.cors_origin);
++                        return;
++                    }
++                    change_model = std::unique_lock(residency->leases, std::try_to_lock);
++                    if (!change_model) {
++                        send_http_error(cfd, 409, "Conflict", "Model in use", cfg.cors_origin);
++                        return;
++                    }
++                    if (req.path == "/v1/unload") {
++                        residency->unload();
++                    } else if (!residency->generate) {
++                        if (!residency->load()) {
++                            send_http_error(cfd, 503, "Service Unavailable", "Model load failed", cfg.cors_origin);
++                            return;
++                        }
++                        metrics = registry(residency->config);
++                    }
++                } else {
++                    lease_model = std::shared_lock(residency->leases, std::try_to_lock);
++                    if (!lease_model) {
++                        send_http_error(cfd, 503, "Service Unavailable", "Model switching", cfg.cors_origin);
++                        return;
++                    }
++                }
++                if (change || (req.method == "GET" && req.path == "/v1/residency")) {
++                    send_http_json(cfd, 200, "OK", std::string("{\"state\":\"") +
++                        (residency->generate ? "loaded" : "sleeping") + "\",\"model\":" +
++                        json_escape(cfg.model_id) + "}", cfg.cors_origin);
++                    return;
++                }
++                if (!residency->generate) {
++                    send_http_error(cfd, 503, "Service Unavailable", "Model sleeping", cfg.cors_origin);
++                    return;
++                }
++            }
++            const auto& cfg = residency ? residency->config : listener;
++            const auto& generate_fn = residency ? residency->generate : initial_generate;
+             if (req.method == "GET" && is_health) {
+                 const double live_vram_gib = cfg.vram_bytes ? (double)cfg.vram_bytes() / 1073741824.0 : cfg.vram_gib;
+                 const double kv_pool_gib = cfg.kv_pool_vram_bytes ? (double)cfg.kv_pool_vram_bytes() / 1073741824.0 : 0.0;
+diff --git a/src/http_server.hpp b/src/http_server.hpp
+index c44b46d..2b9f73a 100644
+--- a/src/http_server.hpp
++++ b/src/http_server.hpp
+@@ -204,7 +204,8 @@ inline void check_default_thinking_budget(const HttpServerConfig& cfg, const Tok
+         throw std::invalid_argument("--thinking-token-budget: " + err);
+ }
+
++class ModelResidency;
+ int run_openai_http_server(
+     const HttpServerConfig& cfg,
+     const Tokenizer& tok,
+-    GenerateFn generate_fn);
++    GenerateFn generate_fn, ModelResidency* residency = nullptr);
+diff --git a/src/main.cpp b/src/main.cpp
+index 6ed6d3f..9de5ff0 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -9,6 +9,7 @@
+ #include "gemma4_mtp.hpp"
+ #include "gemma4_model.hpp"
+ #include "http_server.hpp"
++#include "model_residency.hpp"
+ #include "structured_speculative.hpp"
+ #include "thinking_budget.hpp"
+ #include "proto_common.hpp"
+@@ -8788,71 +8789,16 @@ static int run_main(int argc, char** original_argv) {
+         return serve_qwen4_group(pp_engine, chunk, "PP", pp_size);
+     }
+
+-    xe2::L0Runtime l0(device_idx);
+-    l0.force_spirv_ = force_spirv;
+-
+-    auto make_http_cfg = [&]() -> HttpServerConfig {
++    auto device_http_cfg = [&](xe2::L0Runtime& l0) -> HttpServerConfig {
+         HttpServerConfig cfg = make_http_cfg_for(l0.device_name_, l0.alloc_device_bytes_);
+         cfg.vram_bytes = [&l0] { return l0.alloc_device_bytes_.load(std::memory_order_relaxed); };
+         cfg.kv_pool_vram_bytes = [&l0] { return l0.vmem_physical_bytes(); };
+         return cfg;
+     };
+
+-    if (model_type == "inkling2_loop") {
+-        if (kv_dtype_str != "bf16") {
+-            std::fprintf(stderr, "Inkling-2-Mini supports --kv-dtype bf16 only (got %s)\n", kv_dtype_str.c_str());
+-            return 1;
+-        }
+-        int chunk = (prefill_chunk > 0) ? prefill_chunk : 64;
+-        xe2::Inkling2Engine engine(l0, kernel_dir, model_dir, max_seq);
+-        if (no_graph) engine.use_graph_replay_ = false;
+-
+-        if (dspark_k > 0) {
+-            xe2::Inkling2DSparkDrafter dspark(engine, kernel_dir, model_dir);
+-            if (serve_mode) {
+-                auto hcfg = make_http_cfg();
+-                hcfg.thinking_budget_enforced = true; // budgeted requests take the serial session
+-                return serve_or_repl(hcfg, tok, [&](const GenerateRequest& req, TokenCallback cb) {
+-                    GenerateStats st;
+-                    SessionIO io = make_server_io(req, std::move(cb), st);
+-                    if (io.structured || req.sampling.reports_logprobs() || io.thinking_budget)
+-                        run_inkling2_session(engine, req.prompt_ids, chunk, req.max_tokens,
+-                            0, req.stop_on_eos, eos_ids, req.sampling, "", io);
+-                    else
+-                        run_inkling2_dspark_session(engine, dspark, req.prompt_ids, chunk, req.max_tokens,
+-                                                dspark_k, req.stop_on_eos, eos_ids, req.sampling, "", io);
+-                    return st;
+-                });
+-            }
+-            Tokenizer::StreamDecoder* dec = nullptr;
+-            SessionIO io = make_cli_io(dec);
+-            int rc = io.thinking_budget
+-                ? run_inkling2_session(engine, prompt, chunk, max_tokens, 0, stop_on_eos, eos_ids, sp, dump_logits_path, io)
+-                : run_inkling2_dspark_session(engine, dspark, prompt, chunk, max_tokens,
+-                                              dspark_k, stop_on_eos, eos_ids, sp, dump_logits_path, io);
+-            finish_cli_io(dec);
+-            return rc;
+-        }
+-        if (serve_mode) {
+-            auto hcfg = make_http_cfg();
+-            hcfg.thinking_budget_enforced = true;
+-            return serve_or_repl(hcfg, tok, [&](const GenerateRequest& req, TokenCallback cb) {
+-                GenerateStats st;
+-                SessionIO io = make_server_io(req, std::move(cb), st);
+-                run_inkling2_session(engine, req.prompt_ids, chunk, req.max_tokens,
+-                                     suffix_k, req.stop_on_eos, eos_ids, req.sampling, "", io);
+-                return st;
+-            });
+-        }
+-        Tokenizer::StreamDecoder* dec = nullptr;
+-        SessionIO io = make_cli_io(dec);
+-        int rc = run_inkling2_session(engine, prompt, chunk, max_tokens,
+-                                      suffix_k, stop_on_eos, eos_ids, sp, dump_logits_path, io);
+-        finish_cli_io(dec);
+-        return rc;
+-    }
+-
+-    if (qwen4_moe_type) {
++    auto run_q4_device = [&](ModelResidency* residency) -> int {
++        xe2::L0Runtime l0(device_idx);
++        l0.force_spirv_ = force_spirv;
+         if (kv_dtype_str != "bf16") {
+             std::fprintf(stderr, "Qwen4 MoE engine currently supports --kv-dtype bf16 only (got %s)\n", kv_dtype_str.c_str());
+             return 1;
+@@ -9022,7 +8968,7 @@ static int run_main(int argc, char** original_argv) {
+         if (!eval_seq_in.empty()) return run_qwen4_eval_seq_logits(engine, eval_seq_in, eval_seq_out, eval_prefill_split, chunk);
+         if (!eval_prefill_in.empty()) return run_qwen4_eval_prefill_logits(engine, eval_prefill_in, eval_prefill_out, engine.max_batch_);
+         if (serve_mode) {
+-            auto hcfg = make_http_cfg();
++            auto hcfg = device_http_cfg(l0);
+             hcfg.max_concurrent = max_concurrent;
+             hcfg.thinking_budget_enforced = true;
+         hcfg.max_body_bytes = (size_t)max_body_mb * 1024ULL * 1024ULL;
+@@ -9103,9 +9049,15 @@ static int run_main(int argc, char** original_argv) {
+                 sched.set_request_log(log_requests);
+                 emit_single_mem_summary(prefix_cache.enabled() ? (uint64_t)prefix_cache.max_bytes() : 0ULL,
+                                         nvme_store ? nvme_prefix_cli.max_bytes() : 0ULL, extra_df_bytes);
+-                return serve_or_repl(hcfg, tok, [&](const GenerateRequest& req, TokenCallback cb) {
++                GenerateFn submit = [&sched](const GenerateRequest& req, TokenCallback cb) {
+                     return sched.submit(req, std::move(cb));
+-                });
++                };
++                if (residency) {
++                    hcfg.response_history = response_history;
++                    hcfg.vision_image_cache_bytes = vision_image_cache_bytes;
++                    return residency->publish(std::move(hcfg), std::move(submit));
++                }
++                return serve_or_repl(hcfg, tok, std::move(submit));
+             }
+             emit_single_mem_summary(prefix_cache.enabled() ? (uint64_t)prefix_cache.max_bytes() : 0ULL,
+                                     nvme_store ? nvme_prefix_cli.max_bytes() : 0ULL, 0ULL);
+@@ -9129,6 +9081,76 @@ static int run_main(int argc, char** original_argv) {
+                                nullptr, nullptr, &vision, 0, prefill_layer_slice, dflash_k_full);
+         finish_cli_io(dec);
+         return rc;
++    };
++
++    if (qwen4_moe_type) {
++        const char* secret = std::getenv("B70_RESIDENCY_KEY");
++        if (secret && std::strlen(secret) >= 32 && host == "127.0.0.1" &&
++            serve_mode && !repl_mode && max_concurrent > 1 && eval_seq_in.empty() && eval_prefill_in.empty()) {
++            ModelResidency residency(secret, run_q4_device);
++            if (!residency.load()) return 1;
++            const auto listener = residency.config;
++            return run_openai_http_server(listener, tok, {}, &residency);
++        }
++        return run_q4_device(nullptr);
++    }
++
++    xe2::L0Runtime l0(device_idx);
++    l0.force_spirv_ = force_spirv;
++    auto make_http_cfg = [&]{ return device_http_cfg(l0); };
++
++    if (model_type == "inkling2_loop") {
++        if (kv_dtype_str != "bf16") {
++            std::fprintf(stderr, "Inkling-2-Mini supports --kv-dtype bf16 only (got %s)\n", kv_dtype_str.c_str());
++            return 1;
++        }
++        int chunk = (prefill_chunk > 0) ? prefill_chunk : 64;
++        xe2::Inkling2Engine engine(l0, kernel_dir, model_dir, max_seq);
++        if (no_graph) engine.use_graph_replay_ = false;
++
++        if (dspark_k > 0) {
++            xe2::Inkling2DSparkDrafter dspark(engine, kernel_dir, model_dir);
++            if (serve_mode) {
++                auto hcfg = make_http_cfg();
++                hcfg.thinking_budget_enforced = true; // budgeted requests take the serial session
++                return serve_or_repl(hcfg, tok, [&](const GenerateRequest& req, TokenCallback cb) {
++                    GenerateStats st;
++                    SessionIO io = make_server_io(req, std::move(cb), st);
++                    if (io.structured || req.sampling.reports_logprobs() || io.thinking_budget)
++                        run_inkling2_session(engine, req.prompt_ids, chunk, req.max_tokens,
++                            0, req.stop_on_eos, eos_ids, req.sampling, "", io);
++                    else
++                        run_inkling2_dspark_session(engine, dspark, req.prompt_ids, chunk, req.max_tokens,
++                                                dspark_k, req.stop_on_eos, eos_ids, req.sampling, "", io);
++                    return st;
++                });
++            }
++            Tokenizer::StreamDecoder* dec = nullptr;
++            SessionIO io = make_cli_io(dec);
++            int rc = io.thinking_budget
++                ? run_inkling2_session(engine, prompt, chunk, max_tokens, 0, stop_on_eos, eos_ids, sp, dump_logits_path, io)
++                : run_inkling2_dspark_session(engine, dspark, prompt, chunk, max_tokens,
++                                              dspark_k, stop_on_eos, eos_ids, sp, dump_logits_path, io);
++            finish_cli_io(dec);
++            return rc;
++        }
++        if (serve_mode) {
++            auto hcfg = make_http_cfg();
++            hcfg.thinking_budget_enforced = true;
++            return serve_or_repl(hcfg, tok, [&](const GenerateRequest& req, TokenCallback cb) {
++                GenerateStats st;
++                SessionIO io = make_server_io(req, std::move(cb), st);
++                run_inkling2_session(engine, req.prompt_ids, chunk, req.max_tokens,
++                                     suffix_k, req.stop_on_eos, eos_ids, req.sampling, "", io);
++                return st;
++            });
++        }
++        Tokenizer::StreamDecoder* dec = nullptr;
++        SessionIO io = make_cli_io(dec);
++        int rc = run_inkling2_session(engine, prompt, chunk, max_tokens,
++                                      suffix_k, stop_on_eos, eos_ids, sp, dump_logits_path, io);
++        finish_cli_io(dec);
++        return rc;
+     }
+
+     if (qwen3_hybrid_type) {
+diff --git a/src/model_residency.hpp b/src/model_residency.hpp
+new file mode 100644
+index 0000000..f590705
+--- /dev/null
++++ b/src/model_residency.hpp
+@@ -0,0 +1,63 @@
++#pragma once
++#include "http_server.hpp"
++#include <condition_variable>
++#include <mutex>
++#include <shared_mutex>
++#include <thread>
++
++// One worker owns the entire GPU stack. publish() keeps its stack frame alive
++// until the HTTP server holds an exclusive lease and requests teardown.
++// Joining (not just signalling) is the acknowledgement of GPU release.
++class ModelResidency {
++    std::mutex mu;
++    std::condition_variable cv;
++    std::thread owner;
++    bool retiring = false, finished = false;
++    std::function<int(ModelResidency*)> run;
++public:
++    const std::string key;
++    std::shared_mutex leases;
++    HttpServerConfig config;
++    GenerateFn generate;
++
++    ModelResidency(std::string secret, std::function<int(ModelResidency*)> fn)
++        : run(std::move(fn)), key(std::move(secret)) {}
++    ~ModelResidency() { unload(); }
++
++    int publish(HttpServerConfig cfg, GenerateFn fn) {
++        std::unique_lock lock(mu);
++        config = std::move(cfg);
++        generate = std::move(fn);
++        cv.notify_one();
++        cv.wait(lock, [&]{ return retiring; });
++        generate = {};
++        config = {};
++        return 0;
++    }
++
++    bool load() {
++        if (generate) return true;
++        std::unique_lock lock(mu);
++        retiring = finished = false;
++        owner = std::thread([this]{
++            try { run(this); }
++            catch (const std::exception& e) { std::fprintf(stderr, "[residency] %s\n", e.what()); }
++            std::lock_guard done(mu);
++            finished = true;
++            cv.notify_one();
++        });
++        cv.wait(lock, [&]{ return generate || finished; });
++        if (finished) owner.join();
++        return bool(generate);
++    }
++
++    void unload() {
++        if (!owner.joinable()) return;
++        {
++            std::lock_guard lock(mu);
++            retiring = true;
++        }
++        cv.notify_one();
++        owner.join();
++    }
++};
