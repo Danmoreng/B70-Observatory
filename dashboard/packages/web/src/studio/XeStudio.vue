@@ -30,7 +30,7 @@ onUnmounted(() => window.removeEventListener('message', route));
 <style>
 .app-stage.studio-stage .stage-content {
   max-width: none;
-  padding: 0 6px 6px;
+  padding: 0;
   gap: 4px;
   display: flex;
   flex-direction: column;
