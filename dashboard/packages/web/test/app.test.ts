@@ -525,3 +525,23 @@ describe('M5B dashboard and review regressions', () => {
     wrapper.unmount();
   });
 });
+
+it('gives Studio and Gallery the same space without the workspace toolbar', async () => {
+  mockSession();
+  const view = mount(App, { global: { stubs: { XeStudio: true, TimeChart: true } } });
+  try {
+    await settle();
+    expect(view.find('.workbench-topbar').exists()).toBe(true);
+    for (const page of ['studio', 'gallery'] as const) {
+      appRoute.page = page;
+      await flushPromises();
+      expect(view.find('.studio-stage').exists()).toBe(true);
+      expect(view.find('.workbench-topbar').exists()).toBe(false);
+    }
+    appRoute.page = 'hardware';
+    await flushPromises();
+    expect(view.find('.workbench-topbar').exists()).toBe(true);
+  } finally {
+    view.unmount();
+  }
+});

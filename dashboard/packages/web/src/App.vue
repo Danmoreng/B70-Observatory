@@ -99,6 +99,7 @@ const engineOpen = ref(false);
 const cacheOpen = ref(false);
 const systemOpen = ref(false);
 const taskFocused = computed(() => appRoute.page === 'agent' && appRoute.taskId !== undefined);
+const studioPage = computed(() => appRoute.page === 'studio' || appRoute.page === 'gallery');
 const chatFocused = computed(() => appRoute.page === 'chat');
 const visibleHeight = ref<number>();
 const visibleTop = ref(0);
@@ -198,7 +199,7 @@ const mtpHint = computed(() => {
       'conversation-stage': enabled && taskFocused,
       'chat-stage': enabled && chatFocused,
       'chat-keyboard-open': enabled && chatFocused && chatKeyboardOpen,
-      'studio-stage': enabled && ['studio', 'gallery'].includes(appRoute.page),
+      'studio-stage': enabled && studioPage,
     }"
   >
     <AppSidebar
@@ -228,11 +229,8 @@ const mtpHint = computed(() => {
       <LoginScreen v-else-if="!enabled" :auth="auth" :error="authError" @submit="signIn" />
 
       <template v-else>
-        <WorkbenchBreadcrumb v-if="appRoute.page !== 'gallery'" />
-        <XeStudio
-          v-if="appRoute.page === 'studio' || appRoute.page === 'gallery'"
-          :gallery="appRoute.page === 'gallery'"
-        />
+        <WorkbenchBreadcrumb v-if="!studioPage" />
+        <XeStudio v-if="studioPage" :gallery="appRoute.page === 'gallery'" />
         <WorkspaceHome
           v-else-if="appRoute.page === 'overview'"
           :system="system"
