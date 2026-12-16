@@ -5,7 +5,7 @@ import { mkdirSync } from 'node:fs';
 import { readFile, writeFile, rename, statfs, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { validateAgentImage } from '@observatory/runner';
-import { berlinMinutes } from '../durable/working-hours.js';
+import { assertImageAdmission, imageTimeoutMs } from './image-hours.js';
 import {
   ImageInputSchema,
   ImageBatchSchema,
@@ -233,8 +233,7 @@ export class ImageJobs {
         );
       return job.state;
     }
-    if (berlinMinutes() >= 22 * 60 + 30)
-      throw new Error('New image jobs close at 22:30 Europe/Berlin.');
+    assertImageAdmission();
     this.capacity();
     const disk = await statfs(this.root);
     if (disk.bavail * disk.bsize < 3 * 1024 ** 3)
@@ -246,6 +245,7 @@ export class ImageJobs {
       return this.submit(input);
     if (this.db.prepare('SELECT key FROM image_cancellations WHERE key=?').get(input.key))
       throw Object.assign(new Error('Image request was cancelled.'), { statusCode: 410 });
+    assertImageAdmission();
     this.capacity();
     const seed = input.seed === -1 ? randomInt(0, 2 ** 32) : input.seed;
     const job: RecordJob = {
@@ -305,8 +305,7 @@ export class ImageJobs {
           throw Object.assign(new Error('Image key already belongs to another request.'), {
             statusCode: 409,
           });
-      if (berlinMinutes() >= 22 * 60 + 30)
-        throw new Error('New image jobs close at 22:30 Europe/Berlin.');
+      assertImageAdmission();
       this.capacity(batch.images.length);
     };
     const existing = check();
@@ -369,11 +368,7 @@ export class ImageJobs {
     if (this.controllers.has(id) || this.stopping) return;
     const abort = new AbortController();
     this.controllers.set(id, abort);
-    const remaining = Math.max(1, (22 * 60 + 50 - berlinMinutes()) * 60_000);
-    const signal = AbortSignal.any([
-      abort.signal,
-      AbortSignal.timeout(Math.min(35 * 60_000, remaining)),
-    ]);
+    const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(imageTimeoutMs())]);
     const progress = (phase: string, step?: number, steps?: number) => {
       if (job.state.phase === phase && job.state.step === step && job.state.steps === steps) return;
       job.state.phase = phase;
@@ -386,8 +381,7 @@ export class ImageJobs {
         async () => {
           signal.throwIfAborted();
           if (!job.artifact) {
-            if (!job.submitted && berlinMinutes() >= 22 * 60 + 30)
-              throw new Error('Queued image work stopped at the daily cutoff.');
+            if (!job.submitted) assertImageAdmission();
             job.state.status = 'running';
             job.startedAt ??= Date.now();
             progress('Starting XE Imagen job');

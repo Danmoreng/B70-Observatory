@@ -207,3 +207,13 @@ it('waits for the xe-serve listener on a cold Observatory boot', async () => {
   expect(state.starting).toBe(false);
   expect(commands).toEqual([]);
 });
+
+it('permits a late image swap and restores text after image admission closes', async () => {
+  const { engines, commands } = xeFixture();
+  vi.setSystemTime(new Date('2026-12-16T22:54:59+01:00'));
+  await engines.image();
+  vi.setSystemTime(new Date('2026-12-16T22:55:30+01:00'));
+  await engines.text();
+  await expect(engines.image()).rejects.toThrow('22:55');
+  expect(commands).toEqual(['/v1/unload', '/v1/load']);
+});

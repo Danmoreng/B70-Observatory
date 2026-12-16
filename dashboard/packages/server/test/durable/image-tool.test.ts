@@ -458,3 +458,28 @@ it.each([
   },
   15000
 );
+
+it('reports the evening cutoff immediately instead of retrying the image gateway', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-12-16T22:55:00+01:00'));
+  const gateway = vi.fn<typeof fetch>();
+  const [tool] = imageTools(
+    {
+      runId: randomUUID(),
+      gatewayToken: 'test',
+      gatewayUrl: 'http://localhost',
+      cancelOnAbort: () => false,
+      saveChatImage: () => ({ id: randomUUID() }),
+    },
+    gateway
+  );
+  const api = {
+    taskId: randomUUID(),
+    commit: async () => undefined,
+    output: () => {},
+  } as unknown as ToolExecutionApi;
+  await expect(tool!.execute({ prompt: 'A small boat' }, api, BACKGROUND_CONTEXT)).rejects.toThrow(
+    '22:55'
+  );
+  expect(gateway).not.toHaveBeenCalled();
+});

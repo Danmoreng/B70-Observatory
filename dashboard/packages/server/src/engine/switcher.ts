@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
+import { assertImageAdmission, imageDrainEnd } from './image-hours.js';
 import { berlinMinutes } from '../durable/working-hours.js';
 import { TextEngineUnchanged } from './gpu-scheduler.js';
 import { QWEN4_XE_SERVE, type TextRecipe } from '@observatory/contracts';
@@ -64,7 +65,7 @@ export function createGpuSwitch(
     if (selectedUnit() !== textUnits[QWEN4_XE_SERVE]) return undefined;
     // Type=simple reports active before the HTTP listener binds on cold boot.
     const deadline = now() + 120000;
-    while (now() < deadline && berlinMinutes() < 22 * 60 + 55) {
+    while (now() < deadline && berlinMinutes() < imageDrainEnd) {
       const state = (
         await run(['show', selectedUnit(), '--property=ActiveState', '--value'])
       ).trim();
@@ -93,7 +94,7 @@ export function createGpuSwitch(
   };
   const ready = async (origin: string, route: string, seconds: number) => {
     const deadline = now() + seconds * 1000;
-    while (now() < deadline && berlinMinutes() < 22 * 60 + 55) {
+    while (now() < deadline && berlinMinutes() < imageDrainEnd) {
       try {
         const response = await get(origin, route);
         await response.body?.cancel();
@@ -255,8 +256,7 @@ export function createGpuSwitch(
     async image() {
       let textStopRequested = false;
       try {
-        if (berlinMinutes() >= 22 * 60 + 45)
-          throw new Error('Daily shutdown: no new image-engine start after 22:45.');
+        assertImageAdmission();
         await assertOwnership();
         // The gateway has drained all of its streams. Also verify the engine's
         // own counters before stopping it; direct/bypassing callers block swap.
@@ -280,7 +280,7 @@ export function createGpuSwitch(
       await assertOwnership();
       await ensureImage();
       await releaseImage();
-      if (berlinMinutes() >= 22 * 60 + 55)
+      if (berlinMinutes() >= imageDrainEnd)
         throw new Error('Daily shutdown: text engine was not restarted.');
       const current = await textState();
       if (current === 'sleeping') await control('load');

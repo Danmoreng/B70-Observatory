@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { Readable } from 'node:stream';
 import { z } from 'zod';
-import { berlinMinutes } from '../durable/working-hours.js';
+import { assertImageAdmission, imageTimeoutMs, ImageAdmissionClosed } from './image-hours.js';
 import type { GpuScheduler } from './gpu-scheduler.js';
 import type { EngineModes } from './mode-controller.js';
 import { XeImages, xeId } from './xe-images.js';
@@ -33,21 +33,17 @@ export function createXeStudio(
   const running = new Set<Promise<void>>();
   function submit(path: string, body: unknown) {
     if (!modes.allowsImages()) throw new Error('Select Hybrid or Studio mode to generate images.');
-    if (berlinMinutes() >= 22 * 60 + 30)
-      throw new Error('New image jobs close at 22:30 Europe/Berlin.');
+    assertImageAdmission();
     let accept!: (value: Response) => void, reject!: (error: unknown) => void;
     const accepted = new Promise<Response>((resolve, fail) => {
       accept = resolve;
       reject = fail;
     });
-    const signal = AbortSignal.any([
-      closing.signal,
-      AbortSignal.timeout(Math.min(35, 22 * 60 + 50 - berlinMinutes()) * 60000),
-    ]);
+    const signal = AbortSignal.any([closing.signal, AbortSignal.timeout(imageTimeoutMs())]);
     const operation = gpu
       .runImage(async () => {
         signal.throwIfAborted();
-        if (berlinMinutes() >= 22 * 60 + 30) throw new Error('Image cutoff reached.');
+        assertImageAdmission();
         const res = await xe.request(path, body);
         if (!res.ok) {
           accept(res);
@@ -96,12 +92,10 @@ export function createXeStudio(
                 else if (controls.test(path)) {
                   const wake = path === '/v1/wake' && Object.keys(req.body).length === 0;
                   if ((!wake && modes.status().mode !== 'studio') || !modes.allowsImages())
-                    return reply
-                      .code(409)
-                      .send({
-                        error:
-                          'In Hybrid mode the Observatory manages GPU memory. Select Studio mode for manual controls.',
-                      });
+                    return reply.code(409).send({
+                      error:
+                        'In Hybrid mode the Observatory manages GPU memory. Select Studio mode for manual controls.',
+                    });
                   response = await gpu.manual(() => xe.request(path, req.body));
                 } else response = await xe.request(path, req.body);
               } else response = await xe.request(page ? '/' : path);
@@ -127,7 +121,7 @@ export function createXeStudio(
               );
             } catch (error) {
               return reply
-                .code(503)
+                .code(error instanceof ImageAdmissionClosed ? error.statusCode : 503)
                 .send({ error: error instanceof Error ? error.message : 'XE Imagen unavailable.' });
             }
           },

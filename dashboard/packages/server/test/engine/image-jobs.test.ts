@@ -87,13 +87,13 @@ it('distinguishes GPU switches from queueing and estimates remaining time from c
 it('only counts ComfyUI sampler progress as generation steps', async () => {
   const fake = comfyFixture();
   fake.state.finished = false;
-  let socket!: EventTarget;
+  const sockets: EventTarget[] = [];
   vi.stubGlobal(
     'WebSocket',
     class extends EventTarget {
       constructor() {
         super();
-        socket = this;
+        sockets.push(this);
       }
       close() {}
     }
@@ -113,7 +113,7 @@ it('only counts ComfyUI sampler progress as generation steps', async () => {
   try {
     await vi.waitFor(() => expect(fake.state.submissions).toBe(1));
     const event = (type: string, data: object) =>
-      socket.dispatchEvent(
+      sockets[0]!.dispatchEvent(
         new MessageEvent('message', {
           data: JSON.stringify({
             type,
@@ -150,6 +150,7 @@ it('atomically persists a replay-safe image batch, serially renders it with one 
   const batch = { id: 'f'.repeat(64), images: [input, { ...input, key: 'b'.repeat(64), seed: 6 }] };
   const release = await gpu.acquireText();
   try {
+    vi.setSystemTime(new Date('2026-07-15T22:54:59+02:00'));
     const [a, b] = await Promise.all([jobs.submitBatch(batch), jobs.submitBatch(batch)]);
     expect(a.map((job) => job.id)).toEqual(b.map((job) => job.id));
     expect(jobs.metrics()).toHaveLength(2);
@@ -470,6 +471,28 @@ it('rechecks Hybrid admission after asynchronous disk checks so a concurrent mod
     allowed = false;
     await expect(pending).rejects.toThrow('Hybrid mode');
     expect(fake.state.submissions).toBe(0);
+  } finally {
+    await jobs.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it('rejects late new single jobs and batches without retry or GPU admission', async () => {
+  time();
+  vi.setSystemTime(new Date('2026-07-15T22:55:00+02:00'));
+  const root = await mkdtemp(join(tmpdir(), 'b70-image-hours-'));
+  const fake = comfyFixture();
+  const image = vi.fn(async () => {});
+  const jobs = new ImageJobs(root, new GpuScheduler({ image, text: async () => {} }), fake.engine);
+  try {
+    await expect(jobs.submit(input)).rejects.toMatchObject({
+      statusCode: 409,
+      message: expect.stringContaining('22:55'),
+    });
+    await expect(
+      jobs.submitBatch({ id: 'f'.repeat(64), images: [input, { ...input, key: 'b'.repeat(64) }] })
+    ).rejects.toMatchObject({ statusCode: 409 });
+    expect(image).not.toHaveBeenCalled();
   } finally {
     await jobs.close();
     await rm(root, { recursive: true, force: true });

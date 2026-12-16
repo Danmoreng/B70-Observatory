@@ -101,9 +101,15 @@ describe('XE Imagen', () => {
       expect((await app.inject('/api/studio/v1/private')).statusCode).toBe(404);
       expect((await post()).statusCode).not.toBe(202);
       vi.spyOn(modes, 'allowsImages').mockReturnValue(true);
+      vi.setSystemTime(new Date('2026-11-15T22:54:59+01:00'));
       expect((await post()).statusCode).toBe(202);
       expect(steps).toEqual(['image']);
       await vi.waitFor(() => expect(steps).toEqual(['image', 'complete', 'text']));
+      vi.setSystemTime(new Date('2026-11-15T22:55:00+01:00'));
+      const closed = await post();
+      expect(closed.statusCode).toBe(409);
+      expect(closed.json().error).toContain('22:55');
+      expect(steps).toHaveLength(3);
     } finally {
       await studio.close();
       await app.close();

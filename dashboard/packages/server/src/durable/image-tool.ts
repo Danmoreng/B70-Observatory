@@ -24,7 +24,7 @@ import {
   ImageBatchSchema,
   imageBatchFingerprint,
 } from '../engine/image-contract.js';
-import { assertMayStartWork } from './working-hours.js';
+import { assertImageAdmission, imageClosedMessage } from '../engine/image-hours.js';
 import { createImageAssets } from './image-assets.js';
 
 const defaultDirectory = 'assets/generated';
@@ -180,7 +180,6 @@ export function imageTools(
       executionMode: 'sequential',
       replay: 'safe',
       async execute(rawArgs, api, context) {
-        assertMayStartWork();
         const args = imageCall.parse(rawArgs);
         const env = api.env;
         if (!saveChatImage && !env) throw new Error('Sandbox unavailable.');
@@ -211,7 +210,11 @@ export function imageTools(
             signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
           });
           if (!result.ok) {
-            await result.body?.cancel();
+            if (result.status === 409) {
+              const reason = await result.json().catch(() => null);
+              if (z.object({ message: z.literal(imageClosedMessage) }).safeParse(reason).success)
+                throw Object.assign(new Error(imageClosedMessage), { status: 409 });
+            } else await result.body?.cancel();
             throw Object.assign(new Error(`Image gateway request failed (${result.status}).`), {
               status: result.status,
             });
@@ -268,6 +271,7 @@ export function imageTools(
           // Repeating the POST is safe even if its accepted response was lost.
           while (!submitted && Date.now() < cutoff) {
             signal.throwIfAborted();
+            assertImageAdmission();
             try {
               await (
                 await request(
