@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import { arr, int, obj, oneOf, opt, str } from '@earendil-works/pi-schema';
 
+export const imageBackend = { engine: 'XE Imagen', model: 'Ideogram 4.6 Dev' } as const;
+export const imageBackendLabel = `${imageBackend.engine} (${imageBackend.model})`;
+
 const hex = '^#[A-Fa-f0-9]{6}$';
 const color = z.string().regex(new RegExp(hex));
 const description = z.string().trim().min(1).max(2048);
@@ -80,5 +83,4 @@ export const layoutParameter = obj(
   }
 );
 
-export const ideogramSkill =
-  'For Ideogram 4.6 Dev, describe the whole scene in prompt. For typography, posters or exact positioning, pass layout as an object, never JSON in prompt. Choose photo with photo details or art_style with art_style details. Use #RRGGBB palettes. Example: {"prompt":"Cream travel poster with a navy headline over an orange sun","layout":{"style":"art_style","art_style":"screen print","background":"cream paper","elements":[{"type":"text","text":"OSLO","desc":"bold navy sans serif","bbox":[70,100,260,900]},{"type":"obj","desc":"orange sun","bbox":[350,240,870,760],"color_palette":["#F87828"]}]}}. Coordinates are [top,left,bottom,right] from 0 to 1000, measured from the top left. Leave margins and preserve requested spelling.';
+export const ideogramSkill = `For ${imageBackend.model}, describe the whole scene in prompt. For typography, posters or exact positioning, pass layout as an object, never JSON in prompt. Choose photo with photo details or art_style with art_style details. Use #RRGGBB palettes. Example: {"prompt":"Cream travel poster with a navy headline over an orange sun","layout":{"style":"art_style","art_style":"screen print","background":"cream paper","elements":[{"type":"text","text":"OSLO","desc":"bold navy sans serif","bbox":[70,100,260,900]},{"type":"obj","desc":"orange sun","bbox":[350,240,870,760],"color_palette":["#F87828"]}]}}. Coordinates are [top,left,bottom,right] from 0 to 1000, measured from the top left. Leave margins and preserve requested spelling.`;

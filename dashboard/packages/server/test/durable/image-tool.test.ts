@@ -97,6 +97,10 @@ it('renders a chat image through the gateway and saves it without a workspace', 
       { type: 'image', mimeType: 'image/webp', data: expect.any(String) },
     ],
   });
+  expect(tool!.description).toContain('XE Imagen (Ideogram 4.6 Dev)');
+  expect(result).toMatchObject({
+    output: [{ text: expect.stringContaining('"model":"Ideogram 4.6 Dev"') }, {}],
+  });
   expect(save).toHaveBeenCalledTimes(1);
   expect(
     output.map((line) =>
@@ -286,6 +290,8 @@ it.each([
             ? '/workspace/site/public/hero-0'
             : `/workspace/site/${legacy === 'jpg' ? 'public' : 'assets/generated'}/image-${firstPaths.jobId}`;
         expect(firstPaths).toMatchObject({
+          engine: 'XE Imagen',
+          model: 'Ideogram 4.6 Dev',
           path: firstStem + '.png',
           previewPath: firstStem + '.preview.webp',
           webPath: firstStem + '.webp',

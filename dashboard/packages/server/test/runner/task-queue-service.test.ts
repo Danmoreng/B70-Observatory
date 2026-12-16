@@ -555,7 +555,7 @@ describe('task queue service', () => {
       turnId,
       runId,
       vision: true,
-      status: () => ({}),
+      status: () => ({ mode: 'text', imageTools: false, agentsAllowed: true }),
       createProject: (request) => service.createProject(request),
       cancel: (request) => service.cancel(request),
       repeat: (request) => service.repeatTask(request, taskId, runId),
@@ -633,3 +633,50 @@ it('Bildstudio blocks real runner task admission, follow-ups and automatic dispa
     agentsAllowed: true,
   });
 });
+
+it.each([true, false])(
+  'reports image capabilities separately from text recipes (enabled: %s)',
+  async (enabled) => {
+    const { store, service } = fixture(enabled);
+    const taskId = randomUUID(),
+      runId = randomUUID();
+    const status = workspaceChatTools({
+      tasks: store,
+      taskId,
+      runId,
+      turnId: randomUUID(),
+      vision: true,
+      currentMessage: 'Which image model is available?',
+      status: () => ({
+        mode: enabled ? 'hybrid' : 'text',
+        agentsAllowed: true,
+        imageTools: enabled,
+        model: QWEN4_XE_SERVE,
+        models: [QWEN4_XE_SERVE],
+      }),
+      createProject: (request) => service.createProject(request),
+      cancel: (request) => service.cancel(request),
+      repeat: (request) => service.repeatTask(request, taskId, runId),
+    }).find((entry) => entry.name === 'workspace_status')!;
+    const response = (await status.execute({}, {} as never, {} as never)) as {
+      output: { text: string }[];
+    };
+    expect(JSON.parse(response.output[0]!.text)).toEqual({
+      mode: enabled ? 'hybrid' : 'text',
+      agentsAllowed: true,
+      imageTools: enabled,
+      textModel: QWEN4_XE_SERVE,
+      textModels: [QWEN4_XE_SERVE],
+      imageGeneration: enabled
+        ? {
+            tool: 'generate_image',
+            engine: 'XE Imagen',
+            model: 'Ideogram 4.6 Dev',
+            layout: true,
+            boundingBoxes: true,
+            styling: true,
+          }
+        : null,
+    });
+  }
+);

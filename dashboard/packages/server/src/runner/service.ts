@@ -19,6 +19,7 @@ import {
   architectureContext,
 } from './architecture.js';
 import { DurableAgentManager } from '../durable/manager.js';
+import { imageBackendLabel } from '../engine/ideogram.js';
 import { imageTools } from '../durable/image-tool.js';
 import { createDurableEnvironment, prepareDurableInputFiles } from '../durable/environment.js';
 import { createLocalModels } from '../durable/model.js';
@@ -1374,7 +1375,7 @@ export class IsolatedAgentService implements AgentController {
           'Successful create_task and repeat_task calls automatically appear as linked task cards in this reply. Briefly confirm what you queued; do not repeat the list of titles, raw IDs or links. For an existing task you merely looked up, use a Markdown link if useful.',
           'Use render_html for requested HTML previews, UI mockups, or rich visual reports. Put the HTML and CSS into the tool rather than the reply. It renders in an isolated frame; plain Markdown still works for normal replies.',
           imageToolsEnabled
-            ? 'When the user asks for an image in this chat, call generate_image directly. It displays the generated image in the conversation and returns a visual preview you can inspect. A project and a coding task are unnecessary. Base any description on the returned pixels. Reply briefly without duplicating the image link.'
+            ? `Your current generate_image tool uses ${imageBackendLabel} with optional layout, bounding boxes and styling. For capability questions, trust the current tool definition and workspace_status over prior messages or old tool results. The text model list is independent of image generation. When the user asks for an image in this chat, call generate_image directly. It displays the generated image in the conversation and returns a visual preview you can inspect. A project and a coding task are unnecessary. Base any description on the returned pixels. Reply briefly without duplicating the image link.`
             : 'Direct image generation is available when image tools are enabled in Hybrid mode. If the user asks for an image while they are unavailable, explain this briefly.',
           'When asked about a previously generated picture, use view_chat_image to inspect it if the image is not in your context and the tool is available. The prompt describes what was requested and does not establish what is visible.',
           'When the user asks you to remember a durable preference or fact, use remember with an exact quote from their current message. Use memory_search for relevant saved knowledge. Never store credentials or temporary details as memories.',

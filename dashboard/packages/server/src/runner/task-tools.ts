@@ -1,3 +1,5 @@
+import { imageBackend } from '../engine/ideogram.js';
+import type { EnginePolicy } from '../engine/mode.js';
 import { createHash } from 'node:crypto';
 import { defineTool, type ToolRegistration } from '@earendil-works/pi-durable';
 import { arr, int, obj, opt, str } from '@earendil-works/pi-schema';
@@ -155,7 +157,7 @@ export function workspaceChatTools(binding: {
   taskId: string;
   runId: string;
   vision: boolean;
-  status: () => unknown;
+  status: () => EnginePolicy;
   turnId: string;
   createProject: (request: CreateAgentProjectRequest) => Promise<AgentProject>;
   repeat: (request: RepeatTaskRequest) => Promise<unknown>;
@@ -273,12 +275,27 @@ export function workspaceChatTools(binding: {
     }),
     defineTool({
       name: 'workspace_status',
-      description: 'Get the current Observatory operating mode and local model selection.',
+      description:
+        'Check current operating mode, text models and image generation tool, engine, model and layout support.',
       parameters: obj({}),
       replay: 'safe',
       executionMode: 'sequential',
       async execute() {
-        return toolData(binding.status());
+        const { model, models, ...status } = binding.status();
+        return toolData({
+          ...status,
+          textModel: model,
+          textModels: models,
+          imageGeneration: status.imageTools
+            ? {
+                tool: 'generate_image',
+                ...imageBackend,
+                layout: true,
+                boundingBoxes: true,
+                styling: true,
+              }
+            : null,
+        });
       },
     }),
     defineTool({
