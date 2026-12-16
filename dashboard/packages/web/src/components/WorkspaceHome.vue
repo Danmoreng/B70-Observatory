@@ -49,7 +49,7 @@ const engines = computed(() => {
   const textEngine = (props.textRecipe ?? props.model) === QWEN4_XE_SERVE ? 'XE Serve' : 'vLLM';
   return [
     { key: 'text', name: textEngine, icon: 'tasks' },
-    { key: 'image', name: 'ComfyUI', icon: 'studio' },
+    { key: 'image', name: 'XE Imagen', icon: 'studio' },
   ] as const;
 });
 

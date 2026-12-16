@@ -25,6 +25,7 @@ export const EngineMetricsSchema = z.object({
   waitingText: count,
   waitingImages: count,
   imageQueue: z.object({ running: count, pending: count }).nullable(),
+  imageResidentBytes: bytes.optional(),
   imageMemory: z
     .object({
       ramFree: bytes,

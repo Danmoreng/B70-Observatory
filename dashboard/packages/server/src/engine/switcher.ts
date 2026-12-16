@@ -6,11 +6,14 @@ import { TextEngineUnchanged } from './gpu-scheduler.js';
 import { QWEN4_XE_SERVE, type TextRecipe } from '@observatory/contracts';
 import { z } from 'zod';
 
-const MemorySnapshot = z.object({
-  system: z.object({ ram_free: z.number().finite().nonnegative() }),
-  devices: z.array(z.object({ vram_free: z.number().finite().nonnegative() })).min(1),
+const snapshot = z.object({
+  status: z.literal('ok'),
+  busy: z.boolean(),
+  pending: z.number().int().nonnegative(),
+  loading: z.string(),
+  resident_bytes: z.number().nonnegative(),
+  sleeping: z.boolean(),
 });
-
 const exec = promisify(execFile);
 export const textUnits: Record<TextRecipe, string> = {
   'Qwen4-35B-A3B': 'b70-qwen4-vllm.service',
@@ -19,7 +22,7 @@ export const textUnits: Record<TextRecipe, string> = {
   'inkling2-mini-exl3-b70': 'b70-inkling2-vllm.service',
 };
 const TEXT = 'b70-qwen38-vllm.service',
-  IMAGE = 'diffusion-desk-comfyui.service';
+  IMAGE = 'xe-imagen.service';
 interface SwitchIO {
   run: (args: string[]) => Promise<string>;
   fetch: typeof fetch;
@@ -28,7 +31,7 @@ interface SwitchIO {
 }
 export function createGpuSwitch(
   textOrigin: string,
-  comfyOrigin: string,
+  imageOrigin: string,
   io: Partial<SwitchIO> = {},
   selectedUnit: () => string = () => TEXT
 ) {
@@ -78,7 +81,47 @@ export function createGpuSwitch(
     }
     throw new Error('Engine readiness deadline exceeded.');
   };
+  // The HTTP server stays up for the gallery. Only the isolated XE worker
+  // holds GPU memory. Require an acknowledged release before loading text.
+  const health = async () => snapshot.parse(await (await get(imageOrigin, '/health')).json());
+  const releaseImage = async () => {
+    const until = now() + 120000;
+    while (true) {
+      const state = await health();
+      if (!state.busy && !state.pending && !state.loading) {
+        if (!state.resident_bytes) return;
+        const response = await fetcher(new URL('/v1/unload', imageOrigin), {
+          method: 'POST',
+          redirect: 'error',
+          headers: { 'content-type': 'application/json' },
+          body: '{}',
+          signal: AbortSignal.timeout(60000),
+        });
+        await response.body?.cancel();
+        if (!response.ok) throw new Error('XE Imagen refused GPU release.');
+      }
+      if (now() >= until) throw new Error('Image engine still has work. Text restoration blocked.');
+      await wait(350);
+    }
+  };
+  const ensureImage = async () => {
+    const state = await health().catch(() => undefined);
+    if (state) return state;
+    await command('start', IMAGE);
+    await ready(imageOrigin, '/health', 100);
+    return health();
+  };
   const assertOwnership = async () => {
+    const oldEngine = await run([
+      'show',
+      'diffusion-desk-comfyui.service',
+      '--property=ActiveState',
+      '--value',
+    ]);
+    if (['active', 'activating'].includes(oldEngine.trim()))
+      throw new TextEngineUnchanged(
+        'ComfyUI is active. Transfer exclusive image-engine ownership before switching.'
+      );
     const legacy = await run([
       'show',
       'diffusion-desk-web.service',
@@ -151,7 +194,8 @@ export function createGpuSwitch(
       const unitState = async (unit: string) =>
         (await run(['show', unit, '--property=ActiveState', '--value'])).trim();
       const imageState = await unitState(IMAGE);
-      if (imageState !== 'inactive' && imageState !== 'failed')
+      if (imageState === 'active') await releaseImage();
+      else if (imageState !== 'inactive' && imageState !== 'failed')
         throw new Error('Finish image work and return to text mode before switching models.');
       const oldUnit = textUnits[previous],
         nextUnit = textUnits[next];
@@ -196,28 +240,7 @@ export function createGpuSwitch(
         await assertTextIdle();
         textStopRequested = true;
         await command('stop', selectedUnit());
-        let existing = false;
-        try {
-          await (await get(comfyOrigin, '/queue')).body?.cancel();
-          existing = true;
-        } catch {
-          /* start on demand */
-        }
-        if (!existing) {
-          await command('start', IMAGE);
-          await ready(comfyOrigin, '/queue', 100);
-          const stats = MemorySnapshot.parse(
-            await (await get(comfyOrigin, '/system_stats')).json()
-          );
-          if (
-            !stats.devices?.length ||
-            stats.devices.some((d) => d.vram_free < 28 * 1024 ** 3) ||
-            (stats.system?.ram_free ?? 0) < 17 * 1024 ** 3
-          ) {
-            await command('stop', IMAGE);
-            throw new Error('GPU or host RAM was not released sufficiently for image generation.');
-          }
-        }
+        await ensureImage();
       } catch (error) {
         if (!textStopRequested)
           throw new TextEngineUnchanged(
@@ -228,23 +251,8 @@ export function createGpuSwitch(
     },
     async text() {
       await assertOwnership();
-      try {
-        const queue = (await (await get(comfyOrigin, '/queue')).json()) as {
-          queue_running: unknown[];
-          queue_pending: unknown[];
-        };
-        if (queue.queue_running.length || queue.queue_pending.length)
-          throw new Error(
-            'Image engine still has work. Text restoration blocked to avoid interrupting it.'
-          );
-      } catch (error) {
-        const health = await get(comfyOrigin, '/system_stats').catch(() => undefined);
-        if (health) {
-          await health.body?.cancel();
-          throw error;
-        }
-      }
-      await command('stop', IMAGE);
+      await ensureImage();
+      await releaseImage();
       if (berlinMinutes() >= 22 * 60 + 55)
         throw new Error('Daily shutdown: text engine was not restarted.');
       await command('start', selectedUnit());

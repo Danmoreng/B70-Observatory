@@ -98,7 +98,7 @@ export const ServerConfigSchema = z
       .max(1024)
       .refine((v) => !v.includes('\0'))
       .optional(),
-    comfyUrl: z
+    xeUrl: z
       .string()
       .url()
       .refine((v) => {
@@ -117,7 +117,7 @@ export const ServerConfigSchema = z
           return false;
         }
       })
-      .default('http://127.0.0.1:8188'),
+      .default('http://127.0.0.1:8147'),
     mode: z.enum(['development', 'lan']),
     /** Only inference routes may explicitly opt out of bearer authentication. */
     gatewayAuthMode: z.enum(['token', 'none']).default('token'),
@@ -389,7 +389,7 @@ export function loadServerConfig(env: ServerEnv = {}): ServerConfig {
     studioRuntimeRoot: env.OBSERVATORY_STUDIO_RUNTIME_ROOT,
     studioStateRoot: env.OBSERVATORY_STUDIO_STATE_ROOT,
     imageJobsRoot: env.OBSERVATORY_IMAGE_JOBS_ROOT,
-    comfyUrl: env.OBSERVATORY_COMFY_URL,
+    xeUrl: env.OBSERVATORY_XE_URL,
     mode: env.OBSERVATORY_MODE ?? DEFAULTS.mode,
     speechExecutable: env.OBSERVATORY_SPEECH_EXECUTABLE,
     speechLiveExecutable: env.OBSERVATORY_SPEECH_LIVE_EXECUTABLE,

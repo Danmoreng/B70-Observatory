@@ -3,7 +3,7 @@ import './composables/useAppearance.js';
 import { defineAsyncComponent } from 'vue';
 import type { RequestSummary } from '@observatory/contracts';
 import type { RequestWindow } from './lib/chart.js';
-const ComfyDesk = defineAsyncComponent(() => import('./studio/ComfyDesk.vue'));
+const XeStudio = defineAsyncComponent(() => import('./studio/XeStudio.vue'));
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useObservatory } from './composables/useObservatory.js';
 import { useAppRoute } from './composables/useAppRoute.js';
@@ -229,7 +229,10 @@ const mtpHint = computed(() => {
 
       <template v-else>
         <WorkbenchBreadcrumb v-if="appRoute.page !== 'gallery'" />
-        <ComfyDesk v-if="appRoute.page === 'studio' || appRoute.page === 'gallery'" />
+        <XeStudio
+          v-if="appRoute.page === 'studio' || appRoute.page === 'gallery'"
+          :gallery="appRoute.page === 'gallery'"
+        />
         <WorkspaceHome
           v-else-if="appRoute.page === 'overview'"
           :system="system"

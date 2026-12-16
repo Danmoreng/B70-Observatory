@@ -46,7 +46,7 @@ export interface AppOptions {
   engineMetrics?: () => Promise<EngineMetrics>;
   imageJobs?: ImageJobs;
   engineModes?: EngineModes;
-  studio?: Studio;
+  studio?: Pick<Studio, 'register'>;
   version: string;
   config: ServerConfig;
   /** Process start time; injectable for deterministic tests. */
@@ -190,6 +190,17 @@ export function buildApp(options: AppOptions): FastifyInstance {
       typeof reply.getHeader('content-security-policy') === 'string';
     for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
       if (!preview || name !== 'content-security-policy') reply.header(name, value);
+    }
+    if (
+      request.routeOptions.url === '/api/studio/*' &&
+      reply.statusCode === 200 &&
+      String(reply.getHeader('content-type')).startsWith('text/html')
+    ) {
+      reply.header('x-frame-options', 'SAMEORIGIN');
+      reply.header(
+        'content-security-policy',
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self'; object-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'"
+      );
     }
     if (preview) {
       reply.header('x-frame-options', 'SAMEORIGIN');

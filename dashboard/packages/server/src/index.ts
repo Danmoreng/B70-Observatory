@@ -1,8 +1,8 @@
 import { TextRecipeSchema } from '@observatory/contracts';
 import { randomBytes } from 'node:crypto';
 import { EngineModes } from './engine/mode-controller.js';
-import { createStudio } from './engine/studio.js';
-import { isAbsolute, resolve, dirname, join } from 'node:path';
+import { createXeStudio } from './engine/xe-studio.js';
+import { isAbsolute, resolve } from 'node:path';
 import pkg from '../package.json' with { type: 'json' };
 import { buildApp, closeWithDrainTimeout } from './app.js';
 import { ConfigError, loadServerConfig } from './config.js';
@@ -24,7 +24,7 @@ import { createLiveSpeech } from './speech/live.js';
 import { createEngineServiceController } from './engine/service.js';
 import { GpuScheduler } from './engine/gpu-scheduler.js';
 import { createGpuSwitch, textUnits } from './engine/switcher.js';
-import { ComfyImages } from './engine/comfy-images.js';
+import { XeImages } from './engine/xe-images.js';
 import { ImageJobs } from './engine/image-jobs.js';
 import { createEngineMetrics } from './engine/metrics.js';
 
@@ -46,8 +46,9 @@ export async function main(): Promise<void> {
     const selected = TextRecipeSchema.safeParse(engineModes?.status().model);
     return textUnits[selected.success ? selected.data : 'Qwen3.8-27B'];
   };
+  const xe = new XeImages(config.xeUrl);
   const engines = config.imageJobsRoot
-    ? createGpuSwitch(config.upstreamUrl, config.comfyUrl, {}, selectedUnit)
+    ? createGpuSwitch(config.upstreamUrl, config.xeUrl, {}, selectedUnit)
     : undefined;
   const gpuScheduler = engines ? new GpuScheduler(engines) : undefined;
   const imageJobs =
@@ -55,7 +56,7 @@ export async function main(): Promise<void> {
       ? new ImageJobs(
           config.imageJobsRoot,
           gpuScheduler,
-          new ComfyImages(config.comfyUrl),
+          xe,
           () => engineModes?.allowsAgentImages() ?? false
         )
       : undefined;
@@ -75,21 +76,7 @@ export async function main(): Promise<void> {
   await engines?.assertOwnership?.();
   const internalStudioToken = randomBytes(32).toString('hex');
   const studio =
-    config.studioComfyRoot && gpuScheduler && engineModes && config.imageJobsRoot
-      ? await createStudio({
-          runtimeRoot:
-            config.studioRuntimeRoot ?? resolve(dirname(process.argv[1]!), 'runtime/studio'),
-          comfyRoot: config.studioComfyRoot,
-          stateDir: config.studioStateRoot ?? join(config.imageJobsRoot, 'studio'),
-          comfyUrl: config.comfyUrl,
-          gatewayUrl: `http://${config.host === '0.0.0.0' ? '127.0.0.1' : config.host}:${config.port}`,
-          internalToken: internalStudioToken,
-          model: () => engineModes.model(),
-          modes: engineModes,
-          gpu: gpuScheduler,
-          imageJobs,
-        })
-      : undefined;
+    gpuScheduler && engineModes ? createXeStudio(xe, gpuScheduler, engineModes) : undefined;
   // Install persisted image barriers before opening the listener.
   imageJobs?.start();
   if (gpuScheduler && engines && engineModes && !gpuScheduler.busy) {
@@ -160,9 +147,10 @@ export async function main(): Promise<void> {
     engineMetrics: engineModes
       ? createEngineMetrics({
           textUrl: config.upstreamUrl,
-          comfyUrl: config.comfyUrl,
+          xeUrl: config.xeUrl,
           modes: engineModes,
-          jobs: () => [...(imageJobs?.metrics() ?? []), ...(studio?.metrics() ?? [])],
+          jobs: () => imageJobs?.metrics() ?? [],
+          agentJobs: () => imageJobs?.activeNativeIds() ?? new Set(),
         })
       : undefined,
     version: pkg.version,
@@ -252,7 +240,7 @@ export async function main(): Promise<void> {
   process.on('SIGTERM', () => void shutdown('SIGTERM'));
 
   await app.listen({ host: config.host, port: config.port });
-  studio?.start();
+
   collector.start();
   systemCollector.start();
   app.log.info(

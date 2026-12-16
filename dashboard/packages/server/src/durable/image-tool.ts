@@ -1,3 +1,4 @@
+import { layoutParameter, ideogramSkill } from '../engine/ideogram.js';
 import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -25,6 +26,7 @@ const defaultDirectory = 'assets/generated';
 const imageCall = z
   .object({
     prompt: ImageInputSchema.shape.prompt,
+    layout: ImageInputSchema.shape.layout,
     directory: z.string().min(1).max(512).optional(),
     // Saved calls can still contain a path from the older tool schema.
     path: z.string().min(1).max(512).optional(),
@@ -108,6 +110,7 @@ async function imageRound(
           .update(JSON.stringify([id, call.id]))
           .digest('hex'),
         prompt: call.args.prompt,
+        layout: call.args.layout,
         sizeId: call.args.sizeId,
         seed: call.args.seed,
       })
@@ -137,11 +140,15 @@ export function imageTools(
   return [
     defineTool({
       name: 'generate_image',
-      description: saveChatImage
-        ? 'Generate an original image with local H3 INT8 and display it in this chat. The tool also returns a visual preview to inspect. A prompt is enough. Describe the full image and choose an aspect ratio if requested. For several requested images, issue the calls together in one assistant turn so they can render in one GPU batch.'
-        : 'Generate an original image with local H3 INT8. A prompt is enough. The tool names the files and returns path (source PNG), webPath (compressed WebP for use in apps), and previewPath (WebP for read), plus the inline preview. Inspect the preview directly and use webPath as the asset. For multiple independent images, issue all calls together in one assistant turn so they can render in one GPU batch. Describe each complete image in its prompt. This tool generates new images with an opaque background.',
+      description:
+        ideogramSkill +
+        ' ' +
+        (saveChatImage
+          ? 'Generate an original image with local XE Imagen (Ideogram 4.6 Dev) and display it in this chat. The tool also returns a visual preview to inspect. A prompt is enough. Describe the full image and choose an aspect ratio if requested. For several requested images, issue the calls together in one assistant turn so they can render in one GPU batch.'
+          : 'Generate an original image with local XE Imagen (Ideogram 4.6 Dev). A prompt is enough. The tool names the files and returns path (source PNG), webPath (compressed WebP for use in apps), and previewPath (WebP for read), plus the inline preview. Inspect the preview directly and use webPath as the asset. For multiple independent images, issue all calls together in one assistant turn so they can render in one GPU batch. Describe each complete image in its prompt. This tool generates new images with an opaque background.'),
       parameters: obj(
         {
+          layout: opt(layoutParameter),
           prompt: str({ minLength: 1, maxLength: 12000 }),
           ...(!saveChatImage
             ? {
@@ -183,6 +190,7 @@ export function imageTools(
         let input = ImageInputSchema.parse({
           key,
           prompt: args.prompt,
+          layout: args.layout,
           sizeId: args.sizeId,
           seed: args.seed,
         });

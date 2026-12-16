@@ -15,7 +15,7 @@ it('shows actual sampler progress and the approximate remaining time separately'
   });
   expect(wrapper.get('progress').attributes('value')).toBe('2');
   expect(wrapper.get('progress').attributes('max')).toBe('6');
-  expect(wrapper.text()).toContain('ComfyUI step 2/6 · 33%');
+  expect(wrapper.text()).toContain('XE Imagen step 2/6 · 33%');
   await wrapper.setProps({
     progress: {
       ...progress,

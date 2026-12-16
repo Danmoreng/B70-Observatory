@@ -16,7 +16,8 @@ import {
   type ImageStatus,
 } from './image-contract.js';
 import { GpuScheduler } from './gpu-scheduler.js';
-import { ComfyImages, imageGraph, IMAGE_MONITOR_RESTART } from './comfy-images.js';
+import { IMAGE_MONITOR_RESTART } from './comfy-images.js';
+import { xeRequest, type XeImages } from './xe-images.js';
 
 interface RecordJob {
   batch?: string;
@@ -50,7 +51,7 @@ export class ImageJobs {
   constructor(
     readonly root: string,
     readonly gpu: GpuScheduler,
-    readonly comfy: ComfyImages,
+    readonly renderer: Pick<XeImages, 'render'>,
     private readonly imageAdmission: () => boolean = () => true
   ) {
     mkdirSync(root, { recursive: true, mode: 0o700 });
@@ -192,6 +193,14 @@ export class ImageJobs {
           : {}),
       };
     });
+  }
+  activeNativeIds() {
+    const ids = new Set<string>();
+    for (const id of this.controllers.keys()) {
+      const native = this.record(id).promptId;
+      if (native) ids.add(native);
+    }
+    return ids;
   }
   start() {
     const rows = this.db.prepare('SELECT id FROM image_jobs ORDER BY created').all() as Array<{
@@ -381,8 +390,8 @@ export class ImageJobs {
               throw new Error('Queued image work stopped at the daily cutoff.');
             job.state.status = 'running';
             job.startedAt ??= Date.now();
-            progress('Starting ComfyUI job');
-            const result = await this.comfy.render(
+            progress('Starting XE Imagen job');
+            const result = await this.renderer.render(
               {
                 id,
                 input: job.input,
@@ -426,7 +435,8 @@ export class ImageJobs {
                 {
                   ...job.input,
                   seed: job.state.seed,
-                  graph: imageGraph(id, job.input, job.state.seed),
+                  xe: xeRequest(job.input, job.state.seed),
+                  xeJobId: job.promptId,
                 },
                 null,
                 2
@@ -529,7 +539,7 @@ export class ImageJobs {
       throw Object.assign(new Error('Image artifact not ready.'), { statusCode: 409 });
     return readFile(join(this.root, id + (preview ? '.webp' : '.png')));
   }
-  /** A process restart leaves ComfyUI working and reattaches by saved prompt ID. */
+  /** A process restart leaves the image engine working and reattaches by saved prompt ID. */
   stop() {
     this.stopping = true;
     this.gpu.pause();

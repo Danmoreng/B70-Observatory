@@ -8,6 +8,7 @@ const props = defineProps<{ progress?: ChatImageProgress }>();
 const phases = new Map<string, TranslationKey>([
   ['Waiting for running text turns', 'chat.imageWaitingText'],
   ['Switching to image engine', 'chat.imageSwitching'],
+  ['Starting XE Imagen job', 'chat.imageComfyStart'],
   ['Starting ComfyUI job', 'chat.imageComfyStart'],
   ['Waiting in image queue', 'chat.imageQueued'],
   ['Loading image decoder', 'chat.imageLoadingDecoder'],

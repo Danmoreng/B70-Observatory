@@ -462,7 +462,7 @@ export class IsolatedAgentService implements AgentController {
   async recoverTextRecipe() {
     const { model, pending } = this.enginePolicy;
     if (!model || !pending) return;
-    await createGpuSwitch(this.config.upstreamUrl, 'http://127.0.0.1:8188').restoreText(
+    await createGpuSwitch(this.config.upstreamUrl, 'http://127.0.0.1:8147').restoreText(
       model,
       pending.next,
       pending.wasActive
@@ -490,7 +490,7 @@ export class IsolatedAgentService implements AgentController {
           throw new Error('Finish active or queued work before switching models.');
         this.changingModel = true;
         try {
-          await createGpuSwitch(this.config.upstreamUrl, 'http://127.0.0.1:8188').selectText(
+          await createGpuSwitch(this.config.upstreamUrl, 'http://127.0.0.1:8147').selectText(
             previous,
             model,
             () => {

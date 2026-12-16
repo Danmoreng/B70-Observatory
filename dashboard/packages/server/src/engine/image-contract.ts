@@ -1,3 +1,4 @@
+import { LayoutSchema } from './ideogram.js';
 import { z } from 'zod';
 import { createHash } from 'node:crypto';
 import { ImageJobProgressSchema } from '@observatory/contracts';
@@ -15,6 +16,7 @@ export const ImageInputSchema = z
   .object({
     key: z.string().regex(/^[a-f0-9]{64}$/),
     prompt: z.string().trim().min(1).max(12000),
+    layout: LayoutSchema.optional(),
     sizeId: z
       .enum([
         'landscape-quick',

@@ -12,11 +12,11 @@ describe('loadServerConfig', () => {
       'file:///tmp/images',
       'http://127.0.0.1:8188/?secret=x',
     ])
-      expect(() => loadServerConfig({ OBSERVATORY_COMFY_URL: url })).toThrow();
+      expect(() => loadServerConfig({ OBSERVATORY_XE_URL: url })).toThrow();
   });
   it('applies loopback-safe defaults when the environment is empty', () => {
     expect(loadServerConfig()).toEqual({
-      comfyUrl: 'http://127.0.0.1:8188',
+      xeUrl: 'http://127.0.0.1:8147',
       mode: 'development',
       gatewayAuthMode: 'token',
       browserAuthMode: 'password',
@@ -62,7 +62,7 @@ describe('loadServerConfig', () => {
       OBSERVATORY_RETENTION_DAYS: '14',
     };
     expect(loadServerConfig(env)).toEqual({
-      comfyUrl: 'http://127.0.0.1:8188',
+      xeUrl: 'http://127.0.0.1:8147',
       mode: 'development',
       gatewayAuthMode: 'token',
       browserAuthMode: 'password',

@@ -63,7 +63,7 @@ it('shows actual engine readiness, Comfy memory, queues and sampling steps', asy
   const order = [...view.element.children].map((element) => element.className);
   expect(order).toEqual(['engine-status-strip', 'statistics-fixture', 'engine-metrics panel']);
   expect(view.text()).toContain('Qwen 27B · off');
-  expect(view.text()).toContain('H3 Image INT8 · ready');
+  expect(view.text()).toContain('XE Imagen · ready');
   expect(view.get('progress').attributes()).toMatchObject({ value: '3', max: '6' });
   expect(view.text()).toContain('42.0 s');
   expect(view.text()).toContain('20 GiB / 32 GiB');

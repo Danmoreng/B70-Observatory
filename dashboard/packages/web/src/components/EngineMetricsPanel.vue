@@ -61,7 +61,7 @@ const seconds = (value: number | undefined) =>
           }}</span
         >
         <span :class="{ ready: metrics.imageReady }"
-          ><i aria-hidden="true"></i>H3 Image INT8 ·
+          ><i aria-hidden="true"></i>XE Imagen ·
           {{
             metrics.imageReady
               ? t('imageMetrics.ready')
@@ -96,8 +96,13 @@ const seconds = (value: number | undefined) =>
             }}
           </dd>
         </div>
+        <div v-if="metrics.imageResidentBytes !== undefined">
+          <dt>XE Imagen · VRAM</dt>
+          <dd>{{ formatBytes(metrics.imageResidentBytes) }}</dd>
+        </div>
         <template v-if="metrics.imageMemory"
-          ><div v-for="(device, index) in metrics.imageMemory.devices" :key="index">
+          >
+<div v-for="(device, index) in metrics.imageMemory.devices" :key="index">
             <dt>{{ t('imageMetrics.vram') }}</dt>
             <dd>
               {{ formatBytes(Math.max(0, device.vramTotal - device.vramFree)) }} /
@@ -107,7 +112,8 @@ const seconds = (value: number | undefined) =>
           <div>
             <dt>{{ t('imageMetrics.hostRam') }}</dt>
             <dd>{{ formatBytes(metrics.imageMemory.ramFree) }}</dd>
-          </div></template
+          </div>
+</template
         >
       </dl>
       <div v-for="job in activeJobs" :key="job.id" class="engine-image-job">

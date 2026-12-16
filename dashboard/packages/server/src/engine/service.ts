@@ -10,7 +10,7 @@ import type { GpuScheduler } from './gpu-scheduler.js';
 
 const execFileAsync = promisify(execFile);
 const UNIT = 'b70-qwen38-vllm.service';
-const IMAGE_UNIT = 'diffusion-desk-comfyui.service';
+const IMAGE_UNIT = 'xe-imagen.service';
 const SYSTEMCTL = '/usr/bin/systemctl';
 
 export interface EngineServiceController {

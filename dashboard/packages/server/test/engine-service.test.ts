@@ -10,7 +10,7 @@ describe('vLLM user service controller', () => {
     const startMicros = before / 2n;
     const text =
       'Id=b70-qwen38-vllm.service\nLoadState=loaded\nActiveState=inactive\nActiveEnterTimestampMonotonic=12345';
-    const image = `Id=diffusion-desk-comfyui.service\nLoadState=loaded\nActiveState=active\nActiveEnterTimestampMonotonic=${startMicros}`;
+    const image = `Id=xe-imagen.service\nLoadState=loaded\nActiveState=active\nActiveEnterTimestampMonotonic=${startMicros}`;
     const controller = createEngineServiceController(async () => `${image}\n\n${text}\n`);
     const result = await controller.runtimes();
     expect(result.text).toEqual({ state: 'inactive' });

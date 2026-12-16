@@ -7,20 +7,32 @@ import {
 import type { EngineModes } from './mode-controller.js';
 const bytes = z.number().finite().nonnegative();
 const statsSchema = z.object({
-  system: z.object({ ram_free: bytes, ram_total: bytes }),
-  devices: z
-    .array(z.object({ name: z.string().max(256), vram_free: bytes, vram_total: bytes }))
-    .max(8),
+  status: z.literal('ok'),
+  resident_bytes: bytes,
+  sleeping: z.boolean(),
+});
+const jobSchema = z.object({
+  id: z.string().max(64),
+  state: z.string().max(32),
+  progress: z
+    .object({
+      phase: z.string().max(256),
+      step: z.number().int().nonnegative(),
+      total: z.number().int().nonnegative(),
+    })
+    .nullish(),
+  elapsed_s: bytes.optional(),
 });
 const queueSchema = z.object({
-  queue_running: z.array(z.unknown()).max(10000),
-  queue_pending: z.array(z.unknown()).max(10000),
+  running: jobSchema.nullable(),
+  pending: z.array(jobSchema).max(16),
 });
 export function createEngineMetrics(options: {
   textUrl: string;
-  comfyUrl: string;
+  xeUrl: string;
   modes: EngineModes;
   jobs: () => ImageJobMetric[];
+  agentJobs?: () => Set<string>;
   fetcher?: typeof fetch;
 }) {
   let pending: Promise<EngineMetrics> | undefined,
@@ -37,7 +49,7 @@ export function createEngineMetrics(options: {
         await response.body?.cancel();
         return undefined;
       }
-      if (path === '/health') {
+      if (origin === options.textUrl) {
         await response.body?.cancel();
         return true;
       }
@@ -54,14 +66,28 @@ export function createEngineMetrics(options: {
     pending = (async () => {
       const [text, queue, stats] = await Promise.all([
         get(options.textUrl, '/health'),
-        get(options.comfyUrl, '/queue'),
-        get(options.comfyUrl, '/system_stats'),
+        get(options.xeUrl, '/v1/queue'),
+        get(options.xeUrl, '/health'),
       ]);
       const q = queueSchema.safeParse(queue),
         s = statsSchema.safeParse(stats);
       const active = new Set(['queued', 'running', 'cancelling', 'generated']);
-      const jobs = options
-        .jobs()
+      const rows = options.jobs();
+      if (q.success) {
+        const agentJobs = options.agentJobs?.();
+        for (const job of [...(q.data.running ? [q.data.running] : []), ...q.data.pending]) {
+          if (agentJobs?.has(job.id)) continue;
+          rows.push({
+            id: job.id,
+            source: 'studio',
+            status: job.state,
+            phase: job.progress?.phase || job.state,
+            ...(job.elapsed_s !== undefined ? { elapsedSeconds: job.elapsed_s } : {}),
+            ...(job.progress?.total ? { step: job.progress.step, steps: job.progress.total } : {}),
+          });
+        }
+      }
+      const jobs = rows
         .sort(
           (a, b) =>
             Number(active.has(b.status)) - Number(active.has(a.status)) ||
@@ -71,22 +97,13 @@ export function createEngineMetrics(options: {
       cached = EngineMetricsSchema.parse({
         sampledAt: new Date().toISOString(),
         textReady: text === true,
-        imageReady: q.success,
+        imageReady: q.success && s.success && !s.data.sleeping,
         ...options.modes.status().gpu,
         imageQueue: q.success
-          ? { running: q.data.queue_running.length, pending: q.data.queue_pending.length }
+          ? { running: Number(!!q.data.running), pending: q.data.pending.length }
           : null,
-        imageMemory: s.success
-          ? {
-              ramFree: s.data.system.ram_free,
-              ramTotal: s.data.system.ram_total,
-              devices: s.data.devices.map((d) => ({
-                name: d.name,
-                vramFree: d.vram_free,
-                vramTotal: d.vram_total,
-              })),
-            }
-          : null,
+        imageMemory: null,
+        ...(s.success ? { imageResidentBytes: s.data.resident_bytes } : {}),
         jobs,
       });
       at = Date.now();

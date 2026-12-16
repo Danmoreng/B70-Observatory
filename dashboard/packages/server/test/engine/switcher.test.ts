@@ -18,7 +18,7 @@ function fixture(metricsPrefix = 'vllm:') {
     run: async (args) => {
       commands.push(args);
       if (args[0] === 'show') return state.legacy ? 'active' : 'inactive';
-      if (args[1] === 'diffusion-desk-comfyui.service') state.image = args[0] === 'start';
+      if (args[1] === 'xe-imagen.service') state.image = args[0] === 'start';
       return '';
     },
     now: () => state.now,
@@ -31,16 +31,16 @@ function fixture(metricsPrefix = 'vllm:') {
         return new Response(
           `${metricsPrefix}num_requests_running{model="fixture"} ${state.textRequests}\n${metricsPrefix}num_requests_waiting{model="fixture"} 0\n`
         );
-      if (target.pathname === '/health') return new Response('ok');
+      if (target.port === '1' && target.pathname === '/health') return new Response('ok');
       if (!state.image) throw new Error('Image engine offline.');
-      if (target.pathname === '/queue')
-        return Response.json({
-          queue_running: Array(state.imageRequests).fill([]),
-          queue_pending: [],
-        });
+      if (target.pathname === '/v1/unload') state.freeGpu = 32 * 1024 ** 3;
       return Response.json({
-        devices: [{ vram_free: state.freeGpu }],
-        system: { ram_free: 24 * 1024 ** 3 },
+        status: 'ok',
+        busy: state.imageRequests > 0,
+        pending: 0,
+        loading: '',
+        resident_bytes: 32 * 1024 ** 3 - state.freeGpu,
+        sleeping: false,
       });
     },
   });
@@ -52,8 +52,8 @@ it('uses only the fixed user services, starts images after stopping text, and re
   await f.engines.text();
   expect(f.commands.filter((c) => c[0] !== 'show')).toEqual([
     ['stop', 'b70-qwen38-vllm.service'],
-    ['start', 'diffusion-desk-comfyui.service'],
-    ['stop', 'diffusion-desk-comfyui.service'],
+    ['start', 'xe-imagen.service'],
+
     ['start', 'b70-qwen38-vllm.service'],
   ]);
 });
@@ -82,11 +82,13 @@ it('refuses to stop a busy image engine during restoration', async () => {
   await expect(f.engines.text()).rejects.toThrow('still has work');
   expect(f.commands.filter((c) => c[0] !== 'show')).toEqual([]);
 });
-it('stops a freshly started image engine if VRAM did not become available', async () => {
+it('releases the isolated image worker and keeps the gallery available before text starts', async () => {
   const f = fixture();
   f.state.freeGpu = 3 * 1024 ** 3;
-  await expect(f.engines.image()).rejects.toThrow('not released sufficiently');
-  expect(f.state.image).toBe(false);
+  await f.engines.image();
+  await f.engines.text();
+  expect(f.state.image).toBe(true);
+  expect(f.state.freeGpu).toBe(32 * 1024 ** 3);
 });
 
 it('rolls back a text recipe if the new service exposes the wrong model', async () => {

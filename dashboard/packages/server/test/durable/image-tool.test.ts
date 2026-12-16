@@ -32,6 +32,11 @@ it('renders a chat image through the gateway and saves it without a workspace', 
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-11-15T11:00:00+01:00'));
   const prompt = 'A dog snowboarding in fresh powder';
+  const layout = {
+    style: 'photo',
+    photo: 'telephoto',
+    elements: [{ type: 'obj', desc: 'dog on a snowboard', bbox: [250, 120, 840, 800] }],
+  };
   const phases = [
     { status: 'running', phase: 'Encoding prompt', remainingSeconds: 180 },
     { status: 'running', phase: 'Generating image', step: 2, steps: 6, remainingSeconds: 90 },
@@ -43,7 +48,11 @@ it('renders a chat image through the gateway and saves it without a workspace', 
     const path = new URL(String(url)).pathname;
     if (init?.method === 'POST') {
       expect(path).toBe('/v1/image-jobs');
-      expect(JSON.parse(String(init.body))).toMatchObject({ prompt, sizeId: 'landscape-quick' });
+      expect(JSON.parse(String(init.body))).toMatchObject({
+        prompt,
+        layout,
+        sizeId: 'landscape-quick',
+      });
       return Response.json({ accepted: true }, { status: 202 });
     }
     if (path.endsWith('/original')) return new Response(png(1536, 1024));
@@ -55,7 +64,7 @@ it('renders a chat image through the gateway and saves it without a workspace', 
     });
   });
   const imageId = randomUUID();
-  const save = vi.fn((_data: Buffer, _label: string) => ({ id: imageId }));
+  const save = vi.fn<(data: Buffer, label: string) => { id: string }>(() => ({ id: imageId }));
   const [tool] = imageTools(
     {
       runId: randomUUID(),
@@ -78,7 +87,7 @@ it('renders a chat image through the gateway and saves it without a workspace', 
   ).rejects.toThrow('Supply a prompt without a path');
   expect(gateway).not.toHaveBeenCalled();
   const result = await tool!.execute(
-    { prompt, sizeId: 'landscape-quick' },
+    { prompt, layout, sizeId: 'landscape-quick' },
     api,
     BACKGROUND_CONTEXT
   );

@@ -91,10 +91,6 @@ if (runnerSmoke.status !== 1 || !runnerSmoke.stderr?.includes('Invalid runner co
   throw new Error(`Runner bundle failed its load check: ${runnerSmoke.stderr?.slice(0, 2048)}`);
 
 cpSync(join(projectDir, 'packages', 'web', 'dist'), join(output, 'web'), { recursive: true });
-// Retain the existing Diffusion Desk Node implementation and native Sharp runtime.
-const studio = join(output, 'runtime/studio');
-cpSync(join(projectDir, 'vendor/diffusion-desk'), studio, { recursive: true });
-
 cpSync(join(projectDir, 'packages', 'runner', 'dist'), join(output, 'runtime'), {
   recursive: true,
 });

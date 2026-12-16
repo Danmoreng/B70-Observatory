@@ -1,16 +1,16 @@
 # B70 Observatory
 
-A local coding-agent workstation for the Intel Arc Pro B70. One GPU serves Inkling 2 Mini EXL3, Qwen3.8-27B EXL3 or Qwen4-35B-A3B Intel INT4 through vLLM. In Studio it runs the MiniMax H3 image workflow through ComfyUI. The Observatory Studio embeds Diffusion Desk, schedules the engine switch and returns images to the originating agent session.
+A local coding-agent workstation for the Intel Arc Pro B70. The GPU alternates between the selected text model and [XE Imagen](https://github.com/Danmoreng/xe-imagen). Studio and Gallery use the same frontend, queue and image library as the native XE server.
 
 | Directory | What runs there |
 | --- | --- |
 | `dashboard/` | Observatory web UI, authenticated gateway, GPU scheduler, image Studio, coding runner and service installers |
-| `diffusion-desk/` | [Standalone ComfyUI web workspace](diffusion-desk/docs/COMFYUI_WEB.md), Vue frontend and Node adapter |
+| `diffusion-desk/` | [Legacy standalone ComfyUI web workspace](diffusion-desk/docs/COMFYUI_WEB.md), Vue frontend and Node adapter |
 | `chat-ui/` | Optional separate Hugging Face Chat UI launcher with a persistent MongoDB volume |
 | `pi/` | Pinned Pi coding-agent package and lockfile |
 | `third_party/agent-workspace-linux/` | Headless desktop implementation used inside the agent sandbox |
 | `text-engine/` | Direct XPU source build, EXL3 profile, bounded transfers, 180 W power control and RAM prefix cache |
-| `image-engine/` | Pinned ComfyUI and H3 extension revisions, local canvas patch, verified model downloads and XPU launcher |
+| `image-engine/` | Legacy ComfyUI installer and standalone H3 assets |
 
 The runner creates isolated worktrees and starts Pi through the gateway. Its desktop tools launch a private graphical session, inspect screenshots and drive applications in that session. The browser and desktop runtimes are read-only mounts. Keep the project checkout in a dedicated projects directory because the installer uses its parent as the allowed projects root.
 
@@ -22,7 +22,6 @@ Observatory's Pi and web clients use an explicit output limit as a budget for th
 
 In the November 18 measurements with the earlier grouped screenshot transport, six isolated pairs of agent requests on the reference B70 at 180 W reused 172,032 of 228,655 tokens in their second prompts. The summed time to first token fell from 141.4 s to 37.6 s compared with the preceding runner and engine settings. On three code-review fixtures with two seeds each, separating the visible budget produced six correct lists at a 2,048-token limit. The combined limit produced four correct lists and two empty answers. Two replies in each group matched strict JSON.
 
-In a 4000 × 3000 ComfyUI switch test, the secondary cache started at 7.93 GiB. The image completed in 143 s and 2.11 GiB remained resident. After vLLM was ready, continuing the same conversation reused 17,920 of 20,344 prompt tokens. Its first token took 1.84 s, compared with 9.84 s for the identical cold prompt. The text engine took 90 s to become ready. Filling used an 8 GiB primary cache and returning to text restored the usual 12 GiB primary cache.
 
 ## Install on a B70 workstation
 
@@ -69,11 +68,28 @@ Wait for model loading before checking health. On a machine that already has the
 
 Before building the sandbox desktop, install the [signing keyrings for its pinned packages](dashboard/ops/desktop/README.md).
 
-From the **repository root**, prepare the pinned ComfyUI checkout. The installer verifies model and Intel package checksums and creates an isolated Python environment. Downloads are stored under `.work/ComfyUI` by default.
+Install [XE Imagen](https://github.com/Danmoreng/xe-imagen) with the Studio mount support and Ideogram 4.6 Dev. Register it as the user unit `xe-imagen.service` on `127.0.0.1:8147` with `--isolate --preload none`. Keep GPU admission under the Observatory scheduler. The server stays up for browsing after the worker unloads. Use CPU gallery indexing on a shared GPU. Do not start a second ComfyUI worker.
+
+In **Hybrid** mode, the workspace chat and coding agents receive `generate_image`. The tool accepts a plain `prompt` or a prompt plus an Ideogram `layout`. The server uses the prompt as the scene description, checks coordinates in [top, left, bottom, right] order on a 0–1000 grid and saves the composition for editing in Studio. Agent renders appear in the shared XE gallery. A sample call follows.
+
+```json
+{
+  "prompt": "A cream travel poster with a navy headline over an orange sun",
+  "sizeId": "portrait-quick",
+  "layout": {
+    "style": "art_style", "art_style": "screen print", "background": "cream paper",
+    "elements": [
+      {"type": "text", "text": "OSLO", "desc": "bold navy lettering", "bbox": [70,100,260,900]},
+      {"type": "obj", "desc": "orange sun", "bbox": [350,240,870,760], "color_palette": ["#F87828"]}
+    ]
+  }
+}
+```
+
+From the repository root, prepare the runner and dashboard.
 
 ```bash
-comfy_root="${XDG_DATA_HOME:-$HOME/.local/share}/b70-observatory/ComfyUI"
-python3 image-engine/prepare.py --root "$comfy_root"
+
 npm ci --prefix pi
 cd dashboard
 npm ci
@@ -99,14 +115,13 @@ npm run configure:runner -- --project-dir "$PWD" --env-file "$b70_config/observa
   --runner-env-file "$b70_config/runner.env" --profile-root "$b70_config/runner-profile"
 unset B70_RUNNER_GATEWAY_TOKEN
 cd ..
-python3 scripts/configure-stack.py --config-dir "$b70_config" --state-dir "$b70_state" \
-  --comfy-root "$comfy_root" --studio-dropin "$b70_config/studio-paths.conf"
-sudo install -Dm644 "$b70_config/studio-paths.conf" /etc/systemd/system/local-ai-b70-observatory.service.d/studio-paths.conf
+python3 scripts/configure-stack.py --config-dir "$b70_config" --state-dir "$b70_state"
+
 cd dashboard
 sudo ./install-observatory.sh --user "$(id -un)" --reuse-runner-config --config-dir "$b70_config" --data-dir "$b70_state"
 ```
 
-The generated drop-in grants Studio write access to the image output and reference-input directories under the selected ComfyUI root. The runner keeps its existing sandbox boundaries. User systemd manages the two GPU engines and the RAM cache. System services manage the Observatory, runner and privileged helpers.
+The dashboard serves Studio at `/api/studio/` under its existing browser session checks. The browser never needs a gateway token. In Hybrid mode the scheduler drains text inference before GPU work and restores the selected model afterward. Switch to Studio mode for manual GPU controls.
 
 Open `http://127.0.0.1:8090/`, sign in and select **Hybrid** for agent image requests. Create a project under the configured projects directory. Test a coding task with a desktop preview, then ask the same agent to generate an image and continue the conversation. Studio and the agent share the GPU scheduler. Use one scheduler at a time.
 
@@ -121,13 +136,12 @@ python3 scripts/activate-dashboard.py --observatory-db "$b70_state/observatory.d
 
 The text service reads `text.env` from its installed systemd configuration and loads the qualified runtime from `text-engine/` on startup. Run the documented preflight with that environment before restarting an idle text service. Changes to the RAM broker require a separate broker restart, which clears its disposable cache. A changed model image or dependency lock also requires its corresponding build or preparation step.
 
-The image launcher reads optional host settings from `image.env` in the configured directory. For an existing prepared installation, set `B70_COMFY_NATIVE_ROOT` to the directory containing `root/usr/lib` and `icd`. The host can set `TZ`, `B70_COMFY_LATEST_START` and `B70_COMFY_STOP_AT` to apply a daily work window. The optional separate Chat UI uses `chat-ui/run-chatui.sh` with `B70_CHATUI_ENV_FILE` pointing at its private Docker environment file.
 
 ## Verification and provenance
 
 The public-source dashboard was built and tested with the pinned Pi packages and the reference installation's prepared native desktop, browser and memory artifacts. A complete fresh GPU build and installation on a second machine is a separate qualification step. On the reference runtime, a 4000 × 3000 generation between two text requests retained 8,960 prefix tokens. Time to first token on the continuation was 2.01 seconds with the warm prefix and 5.71 seconds with a cleared cache.
 
-The engine source derives from the [Intel B70 vLLM recipe](https://github.com/Danmoreng/intel-b70-qwen38-vllm). The embedded Studio derives from [Diffusion Desk](https://github.com/Danmoreng/diffusion-desk). The image installer fetches upstream [ComfyUI](https://github.com/Comfy-Org/ComfyUI) and [MiniMax H3 Tools](https://github.com/Rinne414/ComfyUI-MiniMaxH3-Tools) at the revisions in the installer. Component license notices remain with their sources. Model weights are fetched from their publishers and have separate terms.
+The text engine derives from the [Intel B70 vLLM recipe](https://github.com/Danmoreng/intel-b70-qwen38-vllm). Model weights have their own licensing terms.
 
 ### Switch between Inkling and Qwen in the Observatory
 
@@ -138,7 +152,6 @@ python3 scripts/install-text-recipes.py --inkling /path/to/inkling2-mini-b70
 ```
 
 Activate the updated dashboard and runner using the release instructions above. On first installation choose **Settings → Text model → Inkling 2 Mini** and start the selected service if it is off. Inkling is the initial default. Later selections persist across service restarts and login. Autostart in Engine Controls applies to the currently selected recipe at the next login. The text units share the existing loopback vLLM endpoint on port 8081. The Inkling profile enables vision, the optimized prefill kernels, FP8 KV, a 262,144-token context and adaptive DSpark with up to seven proposals at 180 W. The Inkling worker serves up to two requests simultaneously and queues additional arrivals. Pi uses the matching model ID and continues to report runs through the dashboard. In Hybrid mode the scheduler restores the selected text recipe after image work.
-
 
 On a workstation with the local Qwen4 INT4 / FP8 PLE checkpoint, its compatible tokenizer and the pinned B70 vLLM image, add the third profile before activating the dashboard release:
 
