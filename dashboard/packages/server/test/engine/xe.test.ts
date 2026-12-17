@@ -59,6 +59,89 @@ describe('XE Imagen', () => {
     ]);
     expect(result.preview.toString('ascii', 8, 12)).toBe('WEBP');
   });
+  it('admits further Studio requests while rendering and holds the GPU through the last batch job', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-15T11:00:00+01:00'));
+    const image = vi.fn(async () => {});
+    const text = vi.fn(async () => {});
+    const gpu = new GpuScheduler({ image, text });
+    const modes = new EngineModes(undefined, gpu);
+    vi.spyOn(modes, 'allowsImages').mockReturnValue(true);
+    const ids = ['a', 'b', 'c', 'd'].map((c) => c.repeat(32));
+    const xe = new XeImages('http://127.0.0.1:8147');
+    const responses = [{ id: ids[0] }, { jobs: [{ id: ids[1] }, { id: ids[2] }] }, { id: ids[3] }];
+    const request = vi
+      .spyOn(xe, 'request')
+      .mockImplementation(async () =>
+        responses.length
+          ? Response.json(responses.shift(), { status: 202 })
+          : Response.json({ error: 'Queue full' }, { status: 429 })
+      );
+    const finish = new Map<string, () => void>();
+    vi.spyOn(xe, 'wait').mockImplementation(
+      (job) => new Promise<void>((resolve) => finish.set(job, resolve))
+    );
+    const app = Fastify();
+    const studio = createXeStudio(xe, gpu, modes);
+    studio.register(app);
+    const post = (prompt: string) =>
+      app.inject({ method: 'POST', url: '/api/studio/v1/images', payload: { prompt } });
+    try {
+      expect((await post('first')).json().id).toBe(ids[0]);
+      const second = post('batch').then((r) => r.json());
+      await vi.waitFor(() => expect(finish.size).toBe(3));
+      expect((await second).jobs).toHaveLength(2);
+      expect((await post('third')).json().id).toBe(ids[3]);
+      expect((await post('overflow')).statusCode).toBe(429);
+      expect(request.mock.calls.map((c) => c[1])).toEqual(
+        ['first', 'batch', 'third', 'overflow'].map((prompt) => ({ prompt }))
+      );
+      expect(image).toHaveBeenCalledTimes(1);
+      for (const job of ids) if (job !== ids[2]) finish.get(job)!();
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(text).not.toHaveBeenCalled();
+      finish.get(ids[2]!)!();
+      await vi.waitFor(() => expect(text).toHaveBeenCalledTimes(1));
+    } finally {
+      finish.forEach((done) => done());
+      await studio.close();
+      await app.close();
+    }
+  });
+  it('rejects all waiting submissions on a failed switch and permits a fresh turn', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-15T11:00:00+01:00'));
+    const image = vi.fn(async () => {}).mockRejectedValueOnce(new Error('Switch failed'));
+    const gpu = new GpuScheduler({ image, text: async () => {} });
+    const release = await gpu.acquireText();
+    const modes = new EngineModes(undefined, gpu);
+    vi.spyOn(modes, 'allowsImages').mockReturnValue(true);
+    const xe = new XeImages('http://127.0.0.1:8147');
+    const request = vi
+      .spyOn(xe, 'request')
+      .mockImplementation(async () => Response.json({ id }, { status: 202 }));
+    vi.spyOn(xe, 'wait').mockResolvedValue();
+    const app = Fastify();
+    const studio = createXeStudio(xe, gpu, modes);
+    studio.register(app);
+    const post = () =>
+      app.inject({ method: 'POST', url: '/api/studio/v1/images', payload: { prompt: 'Blue' } });
+    try {
+      await app.ready();
+      const waiting = Promise.all([post(), post()]);
+      await vi.waitFor(() => expect(modes.allowsImages).toHaveBeenCalledTimes(2));
+      expect(gpu.status().waitingImages).toBe(1);
+      release();
+      expect((await waiting).map((r) => r.statusCode)).toEqual([503, 503]);
+      expect(request).not.toHaveBeenCalled();
+      expect((await post()).statusCode).toBe(202);
+      expect(image).toHaveBeenCalledTimes(2);
+    } finally {
+      release();
+      await studio.close();
+      await app.close();
+    }
+  });
   it('keeps the image lease after HTTP 202, releases after completion and blocks arbitrary routes', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-11-15T11:00:00+01:00'));

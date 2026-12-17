@@ -31,17 +31,55 @@ export function createXeStudio(
 ) {
   const closing = new AbortController();
   const running = new Set<Promise<void>>();
+  // Share one GPU turn, including while the image engine is starting. XE's
+  // native queue owns the order, capacity, job IDs and cancellation.
+  let current: ReturnType<typeof startTurn> | undefined;
+  function startTurn(signal: AbortSignal) {
+    let open!: () => void, fail!: (error: unknown) => void;
+    const ready = new Promise<void>((resolve, reject) => {
+      open = resolve;
+      fail = reject;
+    });
+    const turn = { ready, tasks: new Set<Promise<void>>(), submissions: 0 };
+    const operation = gpu
+      .runImage(async () => {
+        open();
+        // New submissions can join during any await. Stop accepting them
+        // synchronously before the scheduler starts restoring the text model.
+        while (turn.tasks.size) await Promise.all(turn.tasks);
+        if (current === turn) current = undefined;
+      }, signal)
+      .catch((error) => {
+        if (current === turn) current = undefined;
+        fail(error);
+      })
+      .finally(() => running.delete(operation));
+    running.add(operation);
+    return turn;
+  }
   function submit(path: string, body: unknown) {
     if (!modes.allowsImages()) throw new Error('Select Hybrid or Studio mode to generate images.');
     assertImageAdmission();
+    // Limit outstanding uploads during startup and yield to waiting GPU
+    // users after one queue's worth of submissions, without blocking HTTP.
+    const { waitingText, waitingImages } = gpu.status();
+    if (
+      current &&
+      (current.tasks.size >= 16 || (current.submissions >= 16 && (waitingText || waitingImages)))
+    ) {
+      return Response.json({ error: 'Studio queue busy. Retry after it drains.' }, { status: 429 });
+    }
     let accept!: (value: Response) => void, reject!: (error: unknown) => void;
     const accepted = new Promise<Response>((resolve, fail) => {
       accept = resolve;
       reject = fail;
     });
     const signal = AbortSignal.any([closing.signal, AbortSignal.timeout(imageTimeoutMs())]);
-    const operation = gpu
-      .runImage(async () => {
+    current ??= startTurn(signal);
+    const turn = current;
+    turn.submissions++;
+    const task = turn.ready
+      .then(async () => {
         signal.throwIfAborted();
         assertImageAdmission();
         const res = await xe.request(path, body);
@@ -55,10 +93,10 @@ export function createXeStudio(
         await Promise.allSettled(
           ('jobs' in result ? result.jobs : [result]).map((j) => xe.wait(j.id, signal))
         );
-      }, signal)
+      })
       .catch(reject)
-      .finally(() => running.delete(operation));
-    running.add(operation);
+      .finally(() => turn.tasks.delete(task));
+    turn.tasks.add(task);
     return accepted;
   }
   return {
